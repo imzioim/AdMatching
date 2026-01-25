@@ -9,10 +9,11 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///ad_matching.db"
 
     # LLM Configuration
-    llm_provider: str = "openai"  # "openai" or "anthropic"
-    llm_model: Optional[str] = None
+    llm_provider: str = "ollama"  # "openai", "anthropic", or "ollama"
+    llm_model: Optional[str] = "GPT-OSS-20B"
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
+    ollama_base_url: str = "http://localhost:11434"
 
     # Application
     app_name: str = "인플루언서 매칭 플랫폼"

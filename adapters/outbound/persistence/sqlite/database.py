@@ -25,12 +25,7 @@ class Database:
     def create_tables(self) -> None:
         """모든 테이블 생성"""
         # 모델 임포트하여 Base.metadata에 등록
-        from adapters.outbound.persistence.sqlite.models import (
-            InfluencerModel,
-            AdvertiserModel,
-            CampaignModel,
-            MatchResultModel,
-        )
+        from adapters.outbound.persistence.sqlite.models import InfluencerModel  # noqa: F401
 
         Base.metadata.create_all(self.engine)
 
