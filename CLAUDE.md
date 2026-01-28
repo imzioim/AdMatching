@@ -4,86 +4,85 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-AI-powered influencer-advertiser matching platform (인플루언서 매칭 플랫폼) using LLM for intelligent matching analysis. Built with Streamlit, SQLAlchemy, and supports OpenAI/Anthropic as LLM providers.
+AI Agent 기반 인플루언서 매칭 플랫폼. LangGraph React Agent가 "광고 컨셉, 광고 아이템, 광고주" 입력을 받아 DB에서 최적의 인플루언서를 검색하고 추천합니다. Streamlit UI, SQLAlchemy, OpenAI/Anthropic 지원.
 
 ## Development Commands
 
 ```bash
 # Install dependencies
-pip install -r requirements.txt
+uv pip install -r requirements.txt
+
+# Seed 50 influencer data
+uv run python scripts/seed_bulk_data.py
 
 # Run the application
-python main.py
+uv run python main.py
 # OR
-streamlit run main.py
-
-# Seed sample data
-python scripts/seed_data.py
+uv run streamlit run adapters/inbound/streamlit/app.py
 ```
 
 ## Environment Setup
 
 Copy `.env.example` to `.env` and configure:
-- `LLM_PROVIDER`: "openai" or "anthropic"
-- `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`: API credentials
+- `LLM_PROVIDER`: "ollama", "openai", or "anthropic"
+- `OLLAMA_BASE_URL`: Ollama server URL (default: http://localhost:11434)
+- `LLM_MODEL`: Model name (default: GPT-OSS-20B)
+- `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`: API credentials (if using cloud providers)
 - `DATABASE_URL`: SQLite connection (default: sqlite:///ad_matching.db)
 
 ## Architecture
 
-Hexagonal Architecture (Ports & Adapters) pattern:
-
 ```
-domain/           # Core business entities, value objects, enums
-  entities/       # Influencer, Advertiser, Campaign, MatchResult
-  value_objects/  # Money, Category, FollowerRange (immutable)
-  enums/          # PlatformType, MatchStatus
+domain/                    # Core business entities
+  entities/                # Influencer
+  value_objects/           # Money, Category (immutable)
+  enums/                   # PlatformType
 
-application/      # Business logic layer
-  ports/
-    inbound/      # Use case interfaces
-    outbound/     # Repository and LLM service ports
-  services/       # MatchingService, InfluencerService, etc.
-  dto/            # Data transfer objects
+application/               # Business logic layer
+  services/                # AgentService (LangGraph agent orchestration)
+  ports/outbound/          # InfluencerRepositoryPort
 
 adapters/
   inbound/
-    streamlit/    # Web UI (pages, components)
+    streamlit/app.py       # Single-page UI (form + agent results)
   outbound/
-    persistence/
-      sqlite/     # SQLAlchemy repositories and models
-    llm/          # OpenAI/Anthropic adapters with factory pattern
+    agent/                 # LangGraph React Agent
+      agent_factory.py     # Creates agent with LLM + tools
+      tools/               # search, detail, analysis tools
+      prompts/             # Agent system prompt
+    persistence/sqlite/    # SQLAlchemy repository + models
 
 infrastructure/
-  container.py    # Dependency injection singleton
+  container.py             # Dependency injection singleton
 
 config/
-  settings.py     # Pydantic settings from .env
+  settings.py              # Pydantic settings from .env
 ```
 
-## Key Design Patterns
+## Agent Tools (5 tools)
 
-- **Repository Pattern**: `*RepositoryPort` interfaces with SQLite implementations
-- **Factory Pattern**: `LLMFactory` creates OpenAI/Anthropic adapters based on config
-- **Strategy Pattern**: `BaseLLMAdapter` base class for LLM provider implementations
-- **Value Objects**: `Money`, `Category`, `FollowerRange` are immutable
+| Tool | Function |
+|------|----------|
+| `search_influencers_by_category` | Search DB by category |
+| `search_influencers_by_platform` | Search DB by platform |
+| `search_influencers_by_followers` | Search DB by follower range |
+| `get_influencer_details` | Get full influencer profile |
+| `calculate_match_score` | Calculate 5-dimension match score |
 
-## Matching Algorithm
+## Matching Score (5 dimensions)
 
-`MatchingService._calculate_score()` uses 5-dimensional scoring:
+`calculate_match_score` tool uses weighted scoring:
 - Category overlap (30%)
 - Budget fit (20%)
 - Follower count fit (20%)
 - Engagement rate (15%)
 - Platform match (15%)
 
-Top candidates receive LLM analysis for qualitative recommendations.
-
 ## Adding a New LLM Provider
 
-1. Create adapter in `adapters/outbound/llm/` extending `BaseLLMAdapter`
-2. Implement `_call_api()` method
-3. Register in `LLMFactory.from_string()`
+1. Add langchain integration package to `requirements.txt`
+2. Add provider case in `adapters/outbound/agent/agent_factory.py`
 
 ## Database
 
-SQLite with SQLAlchemy ORM. Models in `adapters/outbound/persistence/sqlite/models.py`. Session management via context managers in `database.py`.
+SQLite with SQLAlchemy ORM. Single table: `influencers`. 50 sample influencers across 10 categories (Beauty, Fashion, Tech, Food, Travel, Fitness, Gaming, Music, Education, Lifestyle).
