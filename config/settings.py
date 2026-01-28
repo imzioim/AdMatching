@@ -9,8 +9,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///ad_matching.db"
 
     # LLM Configuration
-    llm_provider: str = "openai"  # "openai" or "anthropic"
-    llm_model: Optional[str] = None
+    llm_provider: str = "ollama"  # "openai" or "anthropic"
+    llm_model: Optional[str] = "qwen2:7b"
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
 
