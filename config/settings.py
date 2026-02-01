@@ -5,8 +5,13 @@ from typing import Optional
 class Settings(BaseSettings):
     """애플리케이션 설정"""
 
-    # Database
+    # Database - SQLite
     database_url: str = "sqlite:///ad_matching.db"
+
+    # Database - Neo4j
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_username: str = "neo4j"
+    neo4j_password: str = "password123"
 
     # LLM Configuration
     llm_provider: str = "ollama"  # "openai", "anthropic", or "ollama"

@@ -1,0 +1,16 @@
+version: "3.8"
+
+services:
+  neo4j:
+    image: neo4j:5.15.0-community
+    container_name: influencer-neo4j
+    ports:
+      - "7474:7474" # 브라우저 UI
+      - "7687:7687" # Python 연결
+    environment:
+      - NEO4J_AUTH=neo4j/password123 # 비밀번호 설정
+    volumes:
+      - neo4j_data:/data
+
+volumes:
+  neo4j_data:

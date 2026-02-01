@@ -6,6 +6,8 @@ from adapters.outbound.persistence.sqlite.database import Database
 from adapters.outbound.persistence.sqlite.influencer_repository import (
     SQLiteInfluencerRepository,
 )
+from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
+from adapters.outbound.persistence.neo4j.neo4j_repository import Neo4jRepository
 from application.services.agent_service import AgentService
 
 
@@ -17,6 +19,7 @@ class Container:
     def __init__(self, settings: Optional[Settings] = None):
         self.settings = settings or Settings()
         self._database: Optional[Database] = None
+        self._neo4j_database: Optional[Neo4jDatabase] = None
 
     @classmethod
     def get_instance(cls, settings: Optional[Settings] = None) -> "Container":
@@ -28,6 +31,8 @@ class Container:
     @classmethod
     def reset_instance(cls) -> None:
         """인스턴스 리셋 (테스트용)"""
+        if cls._instance and cls._instance._neo4j_database:
+            cls._instance._neo4j_database.close()
         cls._instance = None
 
     @property
@@ -42,6 +47,24 @@ class Container:
     def influencer_repository(self) -> SQLiteInfluencerRepository:
         """인플루언서 리포지토리"""
         return SQLiteInfluencerRepository(self.database)
+
+    # ===== Neo4j =====
+
+    @property
+    def neo4j_database(self) -> Neo4jDatabase:
+        """Neo4j 데이터베이스 인스턴스"""
+        if self._neo4j_database is None:
+            self._neo4j_database = Neo4jDatabase(
+                uri=self.settings.neo4j_uri,
+                username=self.settings.neo4j_username,
+                password=self.settings.neo4j_password,
+            )
+        return self._neo4j_database
+
+    @lru_cache
+    def neo4j_repository(self) -> Neo4jRepository:
+        """Neo4j 리포지토리"""
+        return Neo4jRepository(self.neo4j_database)
 
     def agent_service(self, provider: Optional[str] = None) -> AgentService:
         """Agent 서비스 생성"""

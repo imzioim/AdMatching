@@ -9,6 +9,7 @@ from adapters.outbound.agent.tools.search_tools import (
 )
 from adapters.outbound.agent.tools.detail_tools import create_get_influencer_details_tool
 from adapters.outbound.agent.tools.analysis_tools import create_calculate_match_score_tool
+from adapters.outbound.agent.tools.neo4j_tools import NEO4J_TOOLS
 from adapters.outbound.agent.prompts.agent_prompts import AGENT_SYSTEM_PROMPT
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
 
@@ -57,11 +58,14 @@ class AgentFactory:
 
         # 2. Tools 생성 (repository 주입)
         tools = [
+            # 기존 SQLite 기반 Tools
             create_search_by_category_tool(influencer_repo),
             create_search_by_platform_tool(influencer_repo),
             create_search_by_followers_tool(influencer_repo),
             create_get_influencer_details_tool(influencer_repo),
             create_calculate_match_score_tool(influencer_repo),
+            # Neo4j 기반 Tools (Knowledge Graph)
+            *NEO4J_TOOLS,
         ]
 
         # 3. LangGraph React Agent 생성
