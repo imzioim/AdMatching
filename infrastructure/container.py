@@ -8,6 +8,18 @@ from adapters.outbound.persistence.sqlite.influencer_repository import (
 )
 from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
 from adapters.outbound.persistence.neo4j.neo4j_repository import Neo4jRepository
+from adapters.outbound.persistence.llamaindex.influencer_index import (
+    InfluencerVectorIndex,
+)
+from adapters.outbound.persistence.llamaindex.kg_index import (
+    KnowledgeGraphQueryIndex,
+)
+from adapters.outbound.persistence.llamaindex.match_history_index import (
+    MatchHistoryIndex,
+)
+from adapters.outbound.persistence.llamaindex.notion_csv_index import (
+    NotionCsvIndex,
+)
 from application.services.agent_service import AgentService
 
 
@@ -20,6 +32,10 @@ class Container:
         self.settings = settings or Settings()
         self._database: Optional[Database] = None
         self._neo4j_database: Optional[Neo4jDatabase] = None
+        self._influencer_vector_index: Optional[InfluencerVectorIndex] = None
+        self._kg_query_index: Optional[KnowledgeGraphQueryIndex] = None
+        self._match_history_index: Optional[MatchHistoryIndex] = None
+        self._notion_csv_index: Optional[NotionCsvIndex] = None
 
     @classmethod
     def get_instance(cls, settings: Optional[Settings] = None) -> "Container":
@@ -65,6 +81,44 @@ class Container:
     def neo4j_repository(self) -> Neo4jRepository:
         """Neo4j 리포지토리"""
         return Neo4jRepository(self.neo4j_database)
+
+    # ===== LlamaIndex =====
+
+    @lru_cache
+    def influencer_vector_index(self) -> InfluencerVectorIndex:
+        """인플루언서 벡터 인덱스 (싱글턴)"""
+        if self._influencer_vector_index is None:
+            self._influencer_vector_index = InfluencerVectorIndex()
+        return self._influencer_vector_index
+
+    @lru_cache
+    def kg_query_index(self) -> KnowledgeGraphQueryIndex:
+        """Knowledge Graph 쿼리 인덱스 (싱글턴)"""
+        if self._kg_query_index is None:
+            self._kg_query_index = KnowledgeGraphQueryIndex(
+                neo4j_uri=self.settings.neo4j_uri,
+                neo4j_username=self.settings.neo4j_username,
+                neo4j_password=self.settings.neo4j_password,
+            )
+        return self._kg_query_index
+
+    @lru_cache
+    def match_history_index(self) -> MatchHistoryIndex:
+        """매칭 이력 벡터 인덱스 (싱글턴)"""
+        if self._match_history_index is None:
+            self._match_history_index = MatchHistoryIndex(
+                neo4j_uri=self.settings.neo4j_uri,
+                neo4j_username=self.settings.neo4j_username,
+                neo4j_password=self.settings.neo4j_password,
+            )
+        return self._match_history_index
+
+    @lru_cache
+    def notion_csv_index(self) -> NotionCsvIndex:
+        """Notion CSV 벡터 인덱스 (싱글턴)"""
+        if self._notion_csv_index is None:
+            self._notion_csv_index = NotionCsvIndex()
+        return self._notion_csv_index
 
     def agent_service(self, provider: Optional[str] = None) -> AgentService:
         """Agent 서비스 생성"""

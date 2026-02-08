@@ -10,6 +10,7 @@ from adapters.outbound.agent.tools.search_tools import (
 from adapters.outbound.agent.tools.detail_tools import create_get_influencer_details_tool
 from adapters.outbound.agent.tools.analysis_tools import create_calculate_match_score_tool
 from adapters.outbound.agent.tools.neo4j_tools import NEO4J_TOOLS
+from adapters.outbound.agent.tools.llamaindex_tools import LLAMAINDEX_TOOLS
 from adapters.outbound.agent.prompts.agent_prompts import AGENT_SYSTEM_PROMPT
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
 
@@ -66,6 +67,8 @@ class AgentFactory:
             create_calculate_match_score_tool(influencer_repo),
             # Neo4j 기반 Tools (Knowledge Graph)
             *NEO4J_TOOLS,
+            # LlamaIndex 기반 Tools (시맨틱 검색)
+            *LLAMAINDEX_TOOLS,
         ]
 
         # 3. LangGraph React Agent 생성

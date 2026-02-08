@@ -14,13 +14,14 @@ from domain.entities.matching import Matching, MatchingStatus
 class Neo4jRepository:
     """Neo4j 저장소 구현체"""
 
+    # Neo4jDatabase 객체를 받아서 저장하는 생성자
     def __init__(self, database: Neo4jDatabase):
         self.db = database
 
     # ===== 노드 생성 =====
 
+    # 인플루언서 객체를 받아 Neo4j에 Influencer 노드를 생성 (중복이면 업데이트)
     def create_influencer_node(self, influencer: Influencer) -> bool:
-        """인플루언서 노드 생성"""
         query = """
         MERGE (i:Influencer {id: $id})
         SET i.name = $name,
@@ -49,8 +50,8 @@ class Neo4jRepository:
         result = self.db.execute_write(query, params)
         return len(result) > 0
 
+    # 광고주 객체를 받아 Neo4j에 Advertiser 노드를 생성 (중복이면 업데이트)
     def create_advertiser_node(self, advertiser: Advertiser) -> bool:
-        """광고주 노드 생성"""
         query = """
         MERGE (a:Advertiser {id: $id})
         SET a.name = $name,
@@ -77,8 +78,8 @@ class Neo4jRepository:
         result = self.db.execute_write(query, params)
         return len(result) > 0
 
+    # 광고 노드를 생성하고, 해당 광고주와 CREATED_AD 관계까지 연결
     def create_advertisement_node(self, ad: Advertisement) -> bool:
-        """광고 노드 생성 + 광고주 연결"""
         query = """
         MATCH (adv:Advertiser {id: $advertiser_id})
         MERGE (ad:Advertisement {id: $id})
@@ -116,8 +117,8 @@ class Neo4jRepository:
 
     # ===== 관계 생성 =====
 
+    # 인플루언서와 광고 사이에 MATCHED_WITH 매칭 관계를 생성 (계약금, 상태 포함)
     def create_matching_relationship(self, matching: Matching) -> bool:
-        """인플루언서-광고 매칭 관계 생성"""
         query = """
         MATCH (i:Influencer {id: $influencer_id})
         MATCH (ad:Advertisement {id: $advertisement_id})
@@ -140,10 +141,10 @@ class Neo4jRepository:
         result = self.db.execute_write(query, params)
         return len(result) > 0
 
+    # 인플루언서를 여러 카테고리에 SPECIALIZES_IN 관계로 연결
     def connect_influencer_to_categories(
         self, influencer_id: UUID, categories: List[str]
     ) -> bool:
-        """인플루언서-카테고리 관계 생성"""
         query = """
         MATCH (i:Influencer {id: $influencer_id})
         UNWIND $categories AS category_name
@@ -157,10 +158,10 @@ class Neo4jRepository:
         })
         return len(result) > 0
 
+    # 인플루언서를 여러 플랫폼에 ACTIVE_ON 관계로 연결 (팔로워 수 포함)
     def connect_influencer_to_platforms(
         self, influencer_id: UUID, platforms: Dict[str, int]
     ) -> bool:
-        """인플루언서-플랫폼 관계 생성 (팔로워 수 포함)"""
         query = """
         MATCH (i:Influencer {id: $influencer_id})
         UNWIND $platforms AS platform_data
@@ -179,10 +180,10 @@ class Neo4jRepository:
         })
         return len(result) > 0
 
+    # 광고를 여러 카테고리에 BELONGS_TO 관계로 연결
     def connect_ad_to_categories(
         self, advertisement_id: UUID, categories: List[str]
     ) -> bool:
-        """광고-카테고리 관계 생성"""
         query = """
         MATCH (ad:Advertisement {id: $ad_id})
         UNWIND $categories AS category_name
@@ -196,10 +197,10 @@ class Neo4jRepository:
         })
         return len(result) > 0
 
+    # 광고를 여러 플랫폼에 TARGETS_PLATFORM 관계로 연결
     def connect_ad_to_platforms(
         self, advertisement_id: UUID, platforms: List[str]
     ) -> bool:
-        """광고-플랫폼 타겟 관계 생성"""
         query = """
         MATCH (ad:Advertisement {id: $ad_id})
         UNWIND $platforms AS platform_name
@@ -215,10 +216,10 @@ class Neo4jRepository:
 
     # ===== Graph 쿼리 =====
 
+    # 같은 카테고리/플랫폼을 공유하는 유사 인플루언서를 찾아서 추천
     def find_similar_influencers(
         self, influencer_id: UUID, limit: int = 5
     ) -> List[Dict[str, Any]]:
-        """유사한 인플루언서 찾기"""
         query = """
         MATCH (target:Influencer {id: $influencer_id})-[:SPECIALIZES_IN]->(c:Category)
         MATCH (target)-[ta:ACTIVE_ON]->(p:Platform)
@@ -244,10 +245,10 @@ class Neo4jRepository:
             "limit": limit
         })
 
+    # 광고의 카테고리/플랫폼/예산 조건에 맞는 인플루언서를 자동 추천
     def find_matching_influencers_for_ad(
         self, advertisement_id: UUID, limit: int = 10
     ) -> List[Dict[str, Any]]:
-        """광고에 적합한 인플루언서 찾기"""
         query = """
         MATCH (ad:Advertisement {id: $advertisement_id})-[:BELONGS_TO]->(c:Category)
         MATCH (ad)-[:TARGETS_PLATFORM]->(p:Platform)
@@ -274,10 +275,10 @@ class Neo4jRepository:
             "limit": limit
         })
 
+    # 특정 인플루언서의 과거 광고 매칭 이력을 최신순으로 조회
     def get_influencer_ad_history(
         self, influencer_id: UUID
     ) -> List[Dict[str, Any]]:
-        """인플루언서의 광고 이력 조회"""
         query = """
         MATCH (i:Influencer {id: $influencer_id})-[m:MATCHED_WITH]->(ad:Advertisement)
         MATCH (ad)<-[:CREATED_AD]-(adv:Advertiser)
@@ -294,10 +295,10 @@ class Neo4jRepository:
             "influencer_id": str(influencer_id)
         })
 
+    # 광고주가 높은 평점을 준 인플루언서들의 공통 패턴(카테고리, 플랫폼 등)을 분석
     def get_advertiser_preference_pattern(
         self, advertiser_id: UUID
     ) -> Dict[str, Any]:
-        """광고주의 선호 인플루언서 패턴 분석"""
         query = """
         MATCH (adv:Advertiser {id: $advertiser_id})-[:CREATED_AD]->(ad:Advertisement)
         MATCH (i:Influencer)-[m:MATCHED_WITH]->(ad)
@@ -323,20 +324,20 @@ class Neo4jRepository:
 
     # ===== 유틸리티 =====
 
+    # 어떤 Cypher 쿼리든 직접 실행할 수 있는 범용 함수 (AI Agent가 자유 쿼리할 때 사용)
     def execute_cypher_query(
         self, query: str, parameters: Dict[str, Any] = None
     ) -> List[Dict[str, Any]]:
-        """Cypher 쿼리 직접 실행 (RAG용)"""
         return self.db.execute_query(query, parameters or {})
 
+    # Neo4j에 저장된 모든 카테고리 이름을 리스트로 반환
     def get_all_categories(self) -> List[str]:
-        """모든 카테고리 조회"""
         query = "MATCH (c:Category) RETURN c.name as name ORDER BY c.name"
         results = self.db.execute_query(query)
         return [r["name"] for r in results]
 
+    # Neo4j에 저장된 모든 플랫폼 이름을 리스트로 반환
     def get_all_platforms(self) -> List[str]:
-        """모든 플랫폼 조회"""
         query = "MATCH (p:Platform) RETURN p.name as name ORDER BY p.name"
         results = self.db.execute_query(query)
         return [r["name"] for r in results]

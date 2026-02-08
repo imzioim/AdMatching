@@ -5,6 +5,7 @@ from typing import Optional
 from langchain_core.tools import tool
 
 
+# 특정 인플루언서와 같은 카테고리/플랫폼의 유사 인플루언서를 찾아 JSON으로 반환
 @tool
 def find_similar_influencers(influencer_id: str, limit: int = 5) -> str:
     """특정 인플루언서와 유사한 인플루언서를 찾습니다.
@@ -32,6 +33,7 @@ def find_similar_influencers(influencer_id: str, limit: int = 5) -> str:
         return f"오류 발생: {str(e)}"
 
 
+# 인플루언서의 과거 광고 매칭 이력(광고주, 계약금, 평점 등)을 JSON으로 반환
 @tool
 def get_influencer_ad_history(influencer_id: str) -> str:
     """인플루언서의 과거 광고 매칭 이력을 조회합니다.
@@ -57,6 +59,7 @@ def get_influencer_ad_history(influencer_id: str) -> str:
         return f"오류 발생: {str(e)}"
 
 
+# 광고의 카테고리/플랫폼/예산 조건에 맞는 최적의 인플루언서를 JSON으로 반환
 @tool
 def find_best_match_for_ad(advertisement_id: str, limit: int = 10) -> str:
     """특정 광고 캠페인에 가장 적합한 인플루언서를 찾습니다.
@@ -84,6 +87,7 @@ def find_best_match_for_ad(advertisement_id: str, limit: int = 10) -> str:
         return f"오류 발생: {str(e)}"
 
 
+# 광고주가 높은 평점을 준 인플루언서들의 선호 패턴(카테고리, 플랫폼 등)을 분석
 @tool
 def analyze_advertiser_pattern(advertiser_id: str) -> str:
     """광고주의 인플루언서 선호 패턴을 분석합니다.
@@ -110,6 +114,7 @@ def analyze_advertiser_pattern(advertiser_id: str) -> str:
         return f"오류 발생: {str(e)}"
 
 
+# 활동 중인 모든 광고주 목록(이름, 업종, 예산 등)을 JSON으로 반환
 @tool
 def get_all_advertisers() -> str:
     """등록된 모든 광고주 목록을 조회합니다.
@@ -135,6 +140,7 @@ def get_all_advertisers() -> str:
         return f"오류 발생: {str(e)}"
 
 
+# 현재 진행 중인 광고 캠페인 목록(제목, 예산, 광고주 등)을 JSON으로 반환
 @tool
 def get_active_advertisements() -> str:
     """현재 진행 중인 광고 캠페인 목록을 조회합니다.
@@ -161,6 +167,7 @@ def get_active_advertisements() -> str:
         return f"오류 발생: {str(e)}"
 
 
+# AI Agent가 자유 Cypher 쿼리를 실행하는 만능 도구 (읽기 전용, 쓰기 차단)
 @tool
 def query_knowledge_graph(cypher_query: str) -> str:
     """Knowledge Graph에 직접 Cypher 쿼리를 실행합니다.
