@@ -211,3 +211,5 @@ __marimo__/
 .DS_Store
 .idea/
 chroma_db/
+nul
+.claude/
