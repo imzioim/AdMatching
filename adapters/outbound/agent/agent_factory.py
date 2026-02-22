@@ -1,6 +1,6 @@
 from typing import Optional
 
-from langgraph.prebuilt import create_react_agent
+from langchain.agents import create_agent
 
 from adapters.outbound.agent.tools.search_tools import (
     create_search_by_category_tool,
@@ -72,7 +72,7 @@ class AgentFactory:
         ]
 
         # 3. LangGraph React Agent 생성
-        agent = create_react_agent(
+        agent = create_agent(
             model=llm,
             tools=tools,
             prompt=AGENT_SYSTEM_PROMPT,
