@@ -4,15 +4,14 @@ import json
 from typing import List, Optional
 
 from llama_index.core import VectorStoreIndex, Document, StorageContext
-from llama_index.vector_stores.chroma import ChromaVectorStore
-import chromadb
+from llama_index.vector_stores.neo4jvector import Neo4jVectorStore
 from neo4j import GraphDatabase
 
 
 class MatchHistoryIndex:
     """과거 광고 매칭 이력을 벡터 인덱스로 관리
 
-    과거 인플루언서-광고 매칭 이력 + 성과 데이터를 임베딩하여 ChromaDB에 저장하고,
+    과거 인플루언서-광고 매칭 이력 + 성과 데이터를 임베딩하여 Neo4j Vector Index에 저장하고,
     새로운 캠페인에 대해 유사한 과거 성공 사례를 RAG 방식으로 검색합니다.
     """
 
@@ -21,19 +20,18 @@ class MatchHistoryIndex:
         neo4j_uri: str,
         neo4j_username: str,
         neo4j_password: str,
-        persist_path: str = "./chroma_db",
     ):
         self._neo4j_uri = neo4j_uri
         self._neo4j_username = neo4j_username
         self._neo4j_password = neo4j_password
-        self._persist_path = persist_path
         self._index: Optional[VectorStoreIndex] = None
-        self._chroma_client = chromadb.PersistentClient(path=persist_path)
-        self._collection = self._chroma_client.get_or_create_collection(
-            "match_history"
-        )
-        self._vector_store = ChromaVectorStore(
-            chroma_collection=self._collection
+        self._vector_store = Neo4jVectorStore(
+            username=neo4j_username,
+            password=neo4j_password,
+            url=neo4j_uri,
+            embedding_dimension=1024,
+            index_name="match_record_vector_idx",
+            node_label="MatchRecord",
         )
 
     def _load_match_documents(self) -> List[Document]:
@@ -158,7 +156,7 @@ class MatchHistoryIndex:
         return self._index
 
     def get_index(self) -> VectorStoreIndex:
-        """기존 ChromaDB에서 인덱스 로드 (이미 빌드된 경우)"""
+        """기존 Neo4j Vector Index에서 인덱스 로드"""
         if self._index is None:
             storage_context = StorageContext.from_defaults(
                 vector_store=self._vector_store
@@ -196,12 +194,20 @@ class MatchHistoryIndex:
         return json.dumps(results, ensure_ascii=False, indent=2)
 
     def reset(self) -> None:
-        """인덱스 초기화 (ChromaDB 컬렉션 삭제 후 재생성)"""
-        self._chroma_client.delete_collection("match_history")
-        self._collection = self._chroma_client.get_or_create_collection(
-            "match_history"
+        """인덱스 초기화 (Neo4j에서 MatchRecord 노드 전체 삭제)"""
+        driver = GraphDatabase.driver(
+            self._neo4j_uri,
+            auth=(self._neo4j_username, self._neo4j_password)
         )
-        self._vector_store = ChromaVectorStore(
-            chroma_collection=self._collection
+        with driver.session() as session:
+            session.run("MATCH (n:MatchRecord) DETACH DELETE n")
+        driver.close()
+        self._vector_store = Neo4jVectorStore(
+            username=self._neo4j_username,
+            password=self._neo4j_password,
+            url=self._neo4j_uri,
+            embedding_dimension=1024,
+            index_name="match_record_vector_idx",
+            node_label="MatchRecord",
         )
         self._index = None

@@ -1,7 +1,7 @@
 """LlamaIndex 기반 Notion CSV 직접 인덱싱 파이프라인
 
 Notion에서 수집한 인플루언서 광고 캠페인 CSV 데이터를
-Neo4j를 거치지 않고 직접 ChromaDB 벡터 인덱스로 변환합니다.
+Neo4j Vector Index에 저장하고 시맨틱 검색에 활용합니다.
 """
 
 import csv
@@ -9,8 +9,8 @@ import json
 from typing import List, Optional
 
 from llama_index.core import VectorStoreIndex, Document, StorageContext
-from llama_index.vector_stores.chroma import ChromaVectorStore
-import chromadb
+from llama_index.vector_stores.neo4jvector import Neo4jVectorStore
+from neo4j import GraphDatabase
 
 
 def _parse_number(value: str) -> int:
@@ -36,25 +36,30 @@ def _clean_value(value: str) -> str:
 class NotionCsvIndex:
     """Notion CSV 광고 캠페인 데이터를 벡터 인덱스로 관리
 
-    CSV 파일에서 직접 데이터를 읽어 임베딩하여 ChromaDB에 저장하고,
+    CSV 파일에서 직접 데이터를 읽어 임베딩하여 Neo4j Vector Index에 저장하고,
     자연어 쿼리로 유사한 광고 캠페인/인플루언서를 검색합니다.
     Neo4j를 거치지 않는 직접 인덱싱 파이프라인입니다.
     """
 
     def __init__(
         self,
+        neo4j_uri: str,
+        neo4j_username: str,
+        neo4j_password: str,
         csv_path: str = "./data/influencer_ads_collected_notion.csv",
-        persist_path: str = "./chroma_db",
     ):
+        self._neo4j_uri = neo4j_uri
+        self._neo4j_username = neo4j_username
+        self._neo4j_password = neo4j_password
         self._csv_path = csv_path
-        self._persist_path = persist_path
         self._index: Optional[VectorStoreIndex] = None
-        self._chroma_client = chromadb.PersistentClient(path=persist_path)
-        self._collection = self._chroma_client.get_or_create_collection(
-            "notion_ad_campaigns"
-        )
-        self._vector_store = ChromaVectorStore(
-            chroma_collection=self._collection
+        self._vector_store = Neo4jVectorStore(
+            username=neo4j_username,
+            password=neo4j_password,
+            url=neo4j_uri,
+            embedding_dimension=1024,
+            index_name="notion_campaign_vector_idx",
+            node_label="NotionCampaign",
         )
 
     def _load_csv_documents(self) -> List[Document]:
@@ -175,7 +180,7 @@ class NotionCsvIndex:
         return self._index
 
     def get_index(self) -> VectorStoreIndex:
-        """기존 ChromaDB에서 인덱스 로드 (이미 빌드된 경우)"""
+        """기존 Neo4j Vector Index에서 인덱스 로드"""
         if self._index is None:
             storage_context = StorageContext.from_defaults(
                 vector_store=self._vector_store
@@ -213,12 +218,20 @@ class NotionCsvIndex:
         return json.dumps(results, ensure_ascii=False, indent=2)
 
     def reset(self) -> None:
-        """인덱스 초기화 (ChromaDB 컬렉션 삭제 후 재생성)"""
-        self._chroma_client.delete_collection("notion_ad_campaigns")
-        self._collection = self._chroma_client.get_or_create_collection(
-            "notion_ad_campaigns"
+        """인덱스 초기화 (Neo4j에서 NotionCampaign 노드 전체 삭제)"""
+        driver = GraphDatabase.driver(
+            self._neo4j_uri,
+            auth=(self._neo4j_username, self._neo4j_password)
         )
-        self._vector_store = ChromaVectorStore(
-            chroma_collection=self._collection
+        with driver.session() as session:
+            session.run("MATCH (n:NotionCampaign) DETACH DELETE n")
+        driver.close()
+        self._vector_store = Neo4jVectorStore(
+            username=self._neo4j_username,
+            password=self._neo4j_password,
+            url=self._neo4j_uri,
+            embedding_dimension=1024,
+            index_name="notion_campaign_vector_idx",
+            node_label="NotionCampaign",
         )
         self._index = None

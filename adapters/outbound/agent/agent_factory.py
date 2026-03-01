@@ -11,8 +11,11 @@ from adapters.outbound.agent.tools.detail_tools import create_get_influencer_det
 from adapters.outbound.agent.tools.analysis_tools import create_calculate_match_score_tool
 from adapters.outbound.agent.tools.neo4j_tools import NEO4J_TOOLS
 from adapters.outbound.agent.tools.llamaindex_tools import LLAMAINDEX_TOOLS
+from adapters.outbound.agent.tools.ad_history_tools import create_ad_history_tools
+from adapters.outbound.agent.tools.reputation_tools import REPUTATION_TOOLS
 from adapters.outbound.agent.prompts.agent_prompts import AGENT_SYSTEM_PROMPT
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
+from adapters.outbound.persistence.neo4j.ad_post_repository import AdPostRepository
 
 
 class AgentFactory:
@@ -22,6 +25,7 @@ class AgentFactory:
     def create_agent(
         provider: str,
         influencer_repo: InfluencerRepositoryPort,
+        ad_post_repo: Optional[AdPostRepository] = None,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         temperature: float = 0.7,
@@ -69,6 +73,10 @@ class AgentFactory:
             *NEO4J_TOOLS,
             # LlamaIndex 기반 Tools (시맨틱 검색)
             *LLAMAINDEX_TOOLS,
+            # 광고 이력 Tools (Instagram 스크래핑 데이터)
+            *(create_ad_history_tools(ad_post_repo) if ad_post_repo else []),
+            # 뉴스/화제성 Tools (DuckDuckGo 웹 검색)
+            *REPUTATION_TOOLS,
         ]
 
         # 3. LangGraph React Agent 생성

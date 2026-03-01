@@ -2,12 +2,13 @@ from functools import lru_cache
 from typing import Optional
 
 from config.settings import Settings
-from adapters.outbound.persistence.sqlite.database import Database
-from adapters.outbound.persistence.sqlite.influencer_repository import (
-    SQLiteInfluencerRepository,
-)
+from llama_index.core import Settings as LlamaSettings
+from llama_index.embeddings.ollama import OllamaEmbedding
+from llama_index.llms.ollama import Ollama as OllamaLLM
 from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
 from adapters.outbound.persistence.neo4j.neo4j_repository import Neo4jRepository
+from adapters.outbound.persistence.neo4j.neo4j_influencer_repository import Neo4jInfluencerRepository
+from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
 from adapters.outbound.persistence.llamaindex.influencer_index import (
     InfluencerVectorIndex,
 )
@@ -30,12 +31,22 @@ class Container:
 
     def __init__(self, settings: Optional[Settings] = None):
         self.settings = settings or Settings()
-        self._database: Optional[Database] = None
         self._neo4j_database: Optional[Neo4jDatabase] = None
         self._influencer_vector_index: Optional[InfluencerVectorIndex] = None
         self._kg_query_index: Optional[KnowledgeGraphQueryIndex] = None
         self._match_history_index: Optional[MatchHistoryIndex] = None
         self._notion_csv_index: Optional[NotionCsvIndex] = None
+
+        # LlamaIndex 글로벌 설정: Ollama 로컬 임베딩 & LLM
+        LlamaSettings.embed_model = OllamaEmbedding(
+            model_name=self.settings.ollama_embed_model,
+            base_url=self.settings.ollama_base_url,
+        )
+        LlamaSettings.llm = OllamaLLM(
+            model=self.settings.llm_model,
+            base_url=self.settings.ollama_base_url,
+            request_timeout=120.0,
+        )
 
     @classmethod
     def get_instance(cls, settings: Optional[Settings] = None) -> "Container":
@@ -51,18 +62,10 @@ class Container:
             cls._instance._neo4j_database.close()
         cls._instance = None
 
-    @property
-    def database(self) -> Database:
-        """데이터베이스 인스턴스"""
-        if self._database is None:
-            self._database = Database(self.settings.database_url)
-            self._database.create_tables()
-        return self._database
-
     @lru_cache
-    def influencer_repository(self) -> SQLiteInfluencerRepository:
-        """인플루언서 리포지토리"""
-        return SQLiteInfluencerRepository(self.database)
+    def influencer_repository(self) -> InfluencerRepositoryPort:
+        """인플루언서 리포지토리 (Neo4j)"""
+        return Neo4jInfluencerRepository(self.neo4j_database)
 
     # ===== Neo4j =====
 
@@ -88,7 +91,11 @@ class Container:
     def influencer_vector_index(self) -> InfluencerVectorIndex:
         """인플루언서 벡터 인덱스 (싱글턴)"""
         if self._influencer_vector_index is None:
-            self._influencer_vector_index = InfluencerVectorIndex()
+            self._influencer_vector_index = InfluencerVectorIndex(
+                neo4j_uri=self.settings.neo4j_uri,
+                neo4j_username=self.settings.neo4j_username,
+                neo4j_password=self.settings.neo4j_password,
+            )
         return self._influencer_vector_index
 
     @lru_cache
@@ -117,7 +124,11 @@ class Container:
     def notion_csv_index(self) -> NotionCsvIndex:
         """Notion CSV 벡터 인덱스 (싱글턴)"""
         if self._notion_csv_index is None:
-            self._notion_csv_index = NotionCsvIndex()
+            self._notion_csv_index = NotionCsvIndex(
+                neo4j_uri=self.settings.neo4j_uri,
+                neo4j_username=self.settings.neo4j_username,
+                neo4j_password=self.settings.neo4j_password,
+            )
         return self._notion_csv_index
 
     def agent_service(self, provider: Optional[str] = None) -> AgentService:

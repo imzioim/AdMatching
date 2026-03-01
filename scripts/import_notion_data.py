@@ -9,13 +9,16 @@ CSV 컬럼:
 사용법:
 1. Notion에서 CSV 내보내기
 2. data/influencer_ads_collected_notion.csv 위치에 저장
-3. uv run python scripts/import_notion_data.py 실행
+3. uv run python scripts/import_notion_data.py          # 임포트 + description 자동 생성
+4. uv run python scripts/import_notion_data.py --no-enrich  # 임포트만 (빠름)
 """
 
+import argparse
 import csv
 import sys
+import time
+import uuid
 from pathlib import Path
-from uuid import uuid4
 
 # 프로젝트 루트를 path에 추가
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -37,23 +40,23 @@ def load_csv_data(csv_path: str) -> list[dict]:
 
 
 def normalize_category(category: str) -> str:
-    """카테고리 이름 정규화"""
+    """카테고리 이름 정규화 (seed 데이터와 동일한 한국어 표기로 통일)"""
     category_map = {
-        '뷰티': 'Beauty',
-        '패션': 'Fashion',
-        '피트니스': 'Fitness',
-        '푸드': 'Food',
-        '테크/가전': 'Tech',
-        '테크': 'Tech',
-        '가전': 'Tech',
-        '육아': 'Lifestyle',
-        '교육': 'Education',
-        '여행': 'Travel',
-        '게임': 'Gaming',
-        '음악': 'Music',
-        '라이프스타일': 'Lifestyle',
+        '뷰티': '뷰티',
+        '패션': '패션',
+        '피트니스': '피트니스',
+        '푸드': '푸드',
+        '테크/가전': '테크',
+        '테크': '테크',
+        '가전': '테크',
+        '육아': '라이프스타일',
+        '교육': '교육',
+        '여행': '여행',
+        '게임': '게임',
+        '음악': '음악',
+        '라이프스타일': '라이프스타일',
     }
-    return category_map.get(category.strip(), 'Lifestyle')
+    return category_map.get(category.strip(), '라이프스타일')
 
 
 def parse_follower_count(value: str) -> int:
@@ -99,15 +102,104 @@ def run_query(neo4j_db, query: str, params: dict = None):
     return neo4j_db.execute_write(query, params or {})
 
 
-def import_data_from_notion(csv_path: str):
+def calc_engagement_rate(data: list[dict]) -> dict[str, float]:
+    """인플루언서별 평균 engagement_rate 사전 계산 (소수 형식, 예: 0.045 = 4.5%)
+
+    공식: avg((likes + comments) / follower_count) per influencer
+    """
+    from collections import defaultdict
+    posts = defaultdict(list)  # handle -> [(likes+comments, followers), ...]
+
+    for row in data:
+        handle = row.get('instagram_handle', '').strip()
+        if not handle:
+            continue
+        followers = parse_follower_count(row.get('follower_count', '0'))
+        likes = parse_engagement(row.get('likes', '0'))
+        comments = parse_engagement(row.get('comments', '0'))
+        if followers > 0:
+            posts[handle].append((likes + comments) / followers)
+
+    result = {}
+    for handle, rates in posts.items():
+        result[handle] = round(sum(rates) / len(rates), 4) if rates else 0.035
+    return result
+
+
+def enrich_descriptions(neo4j_db, handles: list[str]) -> None:
+    """임포트된 인플루언서들의 description을 DDGS 웹 검색으로 자동 생성"""
+    from adapters.outbound.agent.tools.profile_generator import generate_profile_from_web
+
+    print(f"\n{'='*50}")
+    print(f"=== Description 자동 생성 ({len(handles)}명) ===")
+    print(f"{'='*50}")
+    print("(인플루언서당 약 15~30초 소요)")
+
+    success, fail = 0, 0
+    for handle in handles:
+        # 이름 조회
+        result = neo4j_db.execute_query(
+            "MATCH (i:Influencer {instagram_handle: $handle}) RETURN i.name AS name, i.id AS id",
+            {"handle": handle},
+        )
+        if not result:
+            continue
+        name = result[0].get("name") or handle
+        influencer_id = result[0].get("id") or ""
+
+        profile = generate_profile_from_web(name, instagram_username=handle)
+        description = profile.get("description")
+        categories = profile.get("categories", [])
+        confidence = profile.get("confidence", "low")
+
+        if description:
+            # description 업데이트
+            if influencer_id:
+                neo4j_db.execute_write(
+                    "MATCH (i:Influencer {id: $id}) SET i.description = $desc, i.updated_at = datetime()",
+                    {"id": influencer_id, "desc": description},
+                )
+                key = {"id": influencer_id}
+                match = "MATCH (i:Influencer {id: $id})"
+            else:
+                neo4j_db.execute_write(
+                    "MATCH (i:Influencer {instagram_handle: $handle}) SET i.description = $desc, i.updated_at = datetime()",
+                    {"handle": handle, "desc": description},
+                )
+                key = {"handle": handle}
+                match = "MATCH (i:Influencer {instagram_handle: $handle})"
+
+            # 새로운 카테고리 관계 추가
+            for cat in categories:
+                neo4j_db.execute_write(
+                    f"{match} MERGE (c:Category {{name: $cat}}) MERGE (i)-[:SPECIALIZES_IN]->(c)",
+                    {**key, "cat": cat},
+                )
+
+            success += 1
+            print(f"  ✓ {name} ({confidence}): {description[:60]}...")
+        else:
+            fail += 1
+            print(f"  ✗ {name}: 검색 결과 없음")
+
+        time.sleep(1.0)  # LLM 과부하 방지
+
+    print(f"\nDescription 생성 완료: 성공 {success}명 / 실패 {fail}명")
+
+
+def import_data_from_notion(csv_path: str, enrich: bool = True):
     """Notion CSV에서 전체 데이터 임포트"""
 
-    container = Container()
+    container = Container.get_instance()
     neo4j_repo = container.neo4j_repository()
     neo4j_db = neo4j_repo.db  # 직접 database 접근
 
     # CSV 데이터 로드
     data = load_csv_data(csv_path)
+
+    # 1패스: 인플루언서별 engagement_rate 사전 계산
+    engagement_rates = calc_engagement_rate(data)
+    print(f"engagement_rate 계산 완료: {len(engagement_rates)}명")
 
     # 통계
     stats = {
@@ -120,6 +212,7 @@ def import_data_from_notion(csv_path: str):
     # 중복 방지용 세트
     processed_influencers = set()
     processed_advertisers = set()
+    skipped_influencers = set()  # 팔로워 0으로 건너뛴 인플루언서 (광고 생성도 건너뜀)
 
     print("\n=== 데이터 임포트 시작 ===\n")
 
@@ -140,8 +233,8 @@ def import_data_from_notion(csv_path: str):
             profile_url = row.get('profile_url', '').strip()
             follower_count = parse_follower_count(row.get('follower_count', '0'))
 
-            # 플랫폼 추출
-            platform = 'YouTube' if 'youtube' in profile_url.lower() else 'Instagram'
+            # 플랫폼 추출 (seed 데이터와 동일한 소문자 표기로 통일)
+            platform = 'youtube' if 'youtube' in profile_url.lower() else 'instagram'
 
             # 2. 광고주 데이터 추출
             advertiser_name = row.get('advertiser', '').strip()
@@ -160,8 +253,29 @@ def import_data_from_notion(csv_path: str):
 
             # === Neo4j에 데이터 생성 ===
 
+            # 팔로워 0 검사 — 첫 등장 시에만 프롬프트
+            if instagram_handle not in processed_influencers and instagram_handle not in skipped_influencers:
+                if follower_count == 0:
+                    print(f"\n⚠️  [{instagram_handle}] {influencer_name} 의 팔로워 수가 없습니다.")
+                    raw = input("   팔로워 수를 입력하세요 (0 입력 시 건너뜀): ").strip()
+                    try:
+                        follower_count = int(raw)
+                    except ValueError:
+                        follower_count = 0
+                    if follower_count == 0:
+                        print(f"   → {instagram_handle} 건너뜀")
+                        skipped_influencers.add(instagram_handle)
+                        continue
+
+            # 건너뛴 인플루언서의 이후 행(광고 등)도 스킵
+            if instagram_handle in skipped_influencers:
+                continue
+
             # 인플루언서 노드 생성 (중복 방지)
             if instagram_handle not in processed_influencers:
+                eng_rate = engagement_rates.get(instagram_handle, 0.035)
+                # handle 기반 결정론적 UUID — 재임포트 시 동일 노드로 MERGE됨
+                influencer_id = str(uuid.uuid5(uuid.NAMESPACE_URL, instagram_handle))
                 influencer_query = """
                 MERGE (i:Influencer {instagram_handle: $instagram_handle})
                 ON CREATE SET
@@ -170,23 +284,28 @@ def import_data_from_notion(csv_path: str):
                     i.platform = $platform,
                     i.profile_url = $profile_url,
                     i.follower_count = $follower_count,
-                    i.engagement_rate = 3.5,
+                    i.engagement_rate = $engagement_rate,
                     i.categories = [$category],
                     i.average_views = $average_views,
-                    i.created_at = datetime(),
-                    i.data_source = 'notion'
+                    i.is_active = true,
+                    i.created_at = datetime()
                 ON MATCH SET
                     i.follower_count = CASE WHEN $follower_count > 0 THEN $follower_count ELSE i.follower_count END,
+                    i.engagement_rate = $engagement_rate,
+                    i.is_active = true,
                     i.updated_at = datetime()
+                SET i:Real,
+                    i.data_source = 'notion'
                 RETURN i
                 """
                 run_query(neo4j_db, influencer_query, {
-                    'id': str(uuid4()),
+                    'id': influencer_id,
                     'instagram_handle': instagram_handle,
                     'name': influencer_name,
                     'platform': platform,
                     'profile_url': profile_url,
                     'follower_count': follower_count,
+                    'engagement_rate': eng_rate,
                     'category': normalized_category,
                     'average_views': views if views > 0 else int(follower_count * 0.1)
                 })
@@ -198,12 +317,13 @@ def import_data_from_notion(csv_path: str):
                     MERGE (i)-[:SPECIALIZES_IN]->(c)
                 """, {'handle': instagram_handle, 'category': normalized_category})
 
-                # 플랫폼 관계
+                # 플랫폼 관계 (seed와 동일하게 관계에 follower_count 저장)
                 run_query(neo4j_db, """
                     MATCH (i:Influencer {instagram_handle: $handle})
                     MERGE (p:Platform {name: $platform})
-                    MERGE (i)-[:ACTIVE_ON]->(p)
-                """, {'handle': instagram_handle, 'platform': platform})
+                    MERGE (i)-[r:ACTIVE_ON]->(p)
+                    SET r.follower_count = $follower_count
+                """, {'handle': instagram_handle, 'platform': platform, 'follower_count': follower_count})
 
                 processed_influencers.add(instagram_handle)
                 stats['influencers'] += 1
@@ -221,7 +341,7 @@ def import_data_from_notion(csv_path: str):
                 RETURN a
                 """
                 run_query(neo4j_db, advertiser_query, {
-                    'id': str(uuid4()),
+                    'id': str(uuid.uuid4()),
                     'name': advertiser_name,
                     'industry': industry if industry and industry != '확실하지 않음' else ''
                 })
@@ -247,7 +367,7 @@ def import_data_from_notion(csv_path: str):
                 RETURN ad
                 """
                 run_query(neo4j_db, ad_query, {
-                    'id': str(uuid4()),
+                    'id': str(uuid.uuid4()),
                     'post_url': post_url,
                     'product': product if product != '확실하지 않음' else '',
                     'product_category': product_category if product_category != '확실하지 않음' else '',
@@ -283,7 +403,7 @@ def import_data_from_notion(csv_path: str):
                         MATCH (ad:Advertisement {post_url: $post_url})
                         MERGE (c:Category {name: $category})
                         MERGE (ad)-[:TARGETS_CATEGORY]->(c)
-                    """, {'post_url': post_url, 'category': normalize_category(category)})
+                    """, {'post_url': post_url, 'category': normalized_category})
 
                 stats['relationships'] += 3
                 product_display = product[:30] if product else 'Unknown'
@@ -308,17 +428,43 @@ def import_data_from_notion(csv_path: str):
         if result:
             print(f"{label}: {result[0]['cnt']}")
 
+    # Description 자동 생성 (신규 임포트된 인플루언서만)
+    if enrich and processed_influencers:
+        new_handles = list(processed_influencers)
+        enrich_descriptions(neo4j_db, new_handles)
+
 
 def main():
-    csv_path = Path(__file__).parent.parent / "data" / "influencer_ads_collected_notion.csv"
+    parser = argparse.ArgumentParser(description="Notion CSV -> Neo4j 임포트")
+    parser.add_argument(
+        "--no-enrich",
+        action="store_true",
+        help="description 자동 생성 건너뜀 (임포트만 빠르게)",
+    )
+    parser.add_argument(
+        "--csv",
+        type=str,
+        default=None,
+        help="CSV 파일 경로 (기본: data/influencer_ads_collected_notion.csv)",
+    )
+    args = parser.parse_args()
+
+    csv_path = Path(args.csv) if args.csv else (
+        Path(__file__).parent.parent / "data" / "influencer_ads_collected_notion.csv"
+    )
 
     if not csv_path.exists():
         print(f"CSV file not found: {csv_path}")
         return
 
     print("=== Notion CSV -> Neo4j Import ===")
-    print(f"File: {csv_path}\n")
-    import_data_from_notion(str(csv_path))
+    print(f"File: {csv_path}")
+    if args.no_enrich:
+        print("Description 자동 생성: 건너뜀 (--no-enrich)\n")
+    else:
+        print("Description 자동 생성: 활성화 (건너뛰려면 --no-enrich)\n")
+
+    import_data_from_notion(str(csv_path), enrich=not args.no_enrich)
 
 
 if __name__ == "__main__":
