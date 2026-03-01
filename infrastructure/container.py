@@ -1,0 +1,77 @@
+from functools import lru_cache
+from typing import Optional
+
+from config.settings import Settings
+from adapters.outbound.persistence.sqlite.database import Database
+from adapters.outbound.persistence.sqlite.influencer_repository import (
+    SQLiteInfluencerRepository,
+)
+from application.services.agent_service import AgentService
+
+
+class Container:
+    """의존성 주입 컨테이너"""
+
+    _instance: Optional["Container"] = None
+
+    def __init__(self, settings: Optional[Settings] = None):
+        self.settings = settings or Settings()
+        self._database: Optional[Database] = None
+
+    @classmethod
+    def get_instance(cls, settings: Optional[Settings] = None) -> "Container":
+        """싱글톤 인스턴스 반환"""
+        if cls._instance is None:
+            cls._instance = cls(settings)
+        return cls._instance
+
+    @classmethod
+    def reset_instance(cls) -> None:
+        """인스턴스 리셋 (테스트용)"""
+        cls._instance = None
+
+    @property
+    def database(self) -> Database:
+        """데이터베이스 인스턴스"""
+        if self._database is None:
+            self._database = Database(self.settings.database_url)
+            self._database.create_tables()
+        return self._database
+
+    @lru_cache
+    def influencer_repository(self) -> SQLiteInfluencerRepository:
+        """인플루언서 리포지토리"""
+        return SQLiteInfluencerRepository(self.database)
+
+    def agent_service(self, provider: Optional[str] = None) -> AgentService:
+        """Agent 서비스 생성"""
+        provider = provider or self.settings.llm_provider
+        api_key = None
+        base_url = None
+
+        if provider == "ollama":
+            base_url = self.settings.ollama_base_url
+        elif provider == "openai":
+            api_key = self.settings.openai_api_key
+            if not api_key:
+                raise ValueError(
+                    "OpenAI API key가 설정되지 않았습니다. "
+                    ".env 파일에 OPENAI_API_KEY를 설정해주세요."
+                )
+        elif provider == "anthropic":
+            api_key = self.settings.anthropic_api_key
+            if not api_key:
+                raise ValueError(
+                    "Anthropic API key가 설정되지 않았습니다. "
+                    ".env 파일에 ANTHROPIC_API_KEY를 설정해주세요."
+                )
+        else:
+            raise ValueError(f"지원하지 않는 LLM 프로바이더: {provider}")
+
+        return AgentService(
+            influencer_repo=self.influencer_repository(),
+            provider=provider,
+            api_key=api_key,
+            model=self.settings.llm_model,
+            base_url=base_url,
+        )
