@@ -70,9 +70,9 @@ def main():
         result = vector_index.retrieve(query, top_k=3)
         print(result)
 
-        print("[하이브리드 + LLM 재순위]")
-        result_rerank = vector_index.retrieve_with_rerank(query, top_k=3, candidate_k=10)
-        print(result_rerank)
+        # print("[하이브리드 + LLM 재순위]")
+        # result_rerank = vector_index.retrieve_with_rerank(query, top_k=3, candidate_k=10)
+        # print(result_rerank)
 
 
 if __name__ == "__main__":
