@@ -44,6 +44,7 @@ class AgentService:
 
     @property
     def agent(self):
+        # ad_post_repo를 전달하지 않으므로 광고 이력 도구(get_ad_history, get_ad_brand_summary)는 비활성화됨
         if self._agent is None:
             self._agent = AgentFactory.create_agent(
                 provider=self.provider,

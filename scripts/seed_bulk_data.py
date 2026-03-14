@@ -478,6 +478,7 @@ def seed_data():
     """벌크 데이터 시딩"""
     container = Container.get_instance()
     repo = container.influencer_repository()
+    neo4j_db = container.neo4j_database
 
     # 기존 데이터 확인
     existing_count = repo.count()
@@ -503,6 +504,10 @@ def seed_data():
                 engagement_rate=data["engagement_rate"],
             )
             repo.save(influencer)
+            neo4j_db.execute_write(
+                "MATCH (i:Influencer {id: $id}) SET i:Seed, i.data_source = 'seed'",
+                {"id": str(influencer.id)},
+            )
             success_count += 1
             print(f"  ✓ {data['name']} ({', '.join(data['categories'])})")
         except Exception as e:

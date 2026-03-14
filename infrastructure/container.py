@@ -1,10 +1,27 @@
-from functools import lru_cache
 from typing import Optional
 
 from config.settings import Settings
-from adapters.outbound.persistence.sqlite.database import Database
-from adapters.outbound.persistence.sqlite.influencer_repository import (
-    SQLiteInfluencerRepository,
+from llama_index.core import Settings as LlamaSettings
+from llama_index.embeddings.ollama import OllamaEmbedding
+from llama_index.llms.ollama import Ollama as OllamaLLM
+from llama_index.embeddings.openai import OpenAIEmbedding
+from llama_index.llms.openai import OpenAI as OpenAILLM
+from llama_index.llms.anthropic import Anthropic as AnthropicLLM
+from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
+from adapters.outbound.persistence.neo4j.neo4j_repository import Neo4jRepository
+from adapters.outbound.persistence.neo4j.neo4j_influencer_repository import Neo4jInfluencerRepository
+from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
+from adapters.outbound.persistence.llamaindex.influencer_index import (
+    InfluencerVectorIndex,
+)
+from adapters.outbound.persistence.llamaindex.kg_index import (
+    KnowledgeGraphQueryIndex,
+)
+from adapters.outbound.persistence.llamaindex.match_history_index import (
+    MatchHistoryIndex,
+)
+from adapters.outbound.persistence.llamaindex.notion_csv_index import (
+    NotionCsvIndex,
 )
 from application.services.agent_service import AgentService
 
@@ -16,7 +33,41 @@ class Container:
 
     def __init__(self, settings: Optional[Settings] = None):
         self.settings = settings or Settings()
-        self._database: Optional[Database] = None
+        self._neo4j_database: Optional[Neo4jDatabase] = None
+        self._influencer_vector_index: Optional[InfluencerVectorIndex] = None
+        self._kg_query_index: Optional[KnowledgeGraphQueryIndex] = None
+        self._match_history_index: Optional[MatchHistoryIndex] = None
+        self._notion_csv_index: Optional[NotionCsvIndex] = None
+
+        # LlamaIndex 글로벌 설정: LLM_PROVIDER에 따라 분기
+        if self.settings.llm_provider == "openai":
+            LlamaSettings.embed_model = OpenAIEmbedding(
+                api_key=self.settings.openai_api_key,
+            )
+            LlamaSettings.llm = OpenAILLM(
+                api_key=self.settings.openai_api_key,
+                model=self.settings.llm_model,
+            )
+        elif self.settings.llm_provider == "anthropic":
+            # Anthropic은 임베딩 API 없음 → 임베딩은 Ollama 유지
+            LlamaSettings.embed_model = OllamaEmbedding(
+                model_name=self.settings.ollama_embed_model,
+                base_url=self.settings.ollama_base_url,
+            )
+            LlamaSettings.llm = AnthropicLLM(
+                api_key=self.settings.anthropic_api_key,
+                model=self.settings.llm_model,
+            )
+        else:  # ollama (기본값)
+            LlamaSettings.embed_model = OllamaEmbedding(
+                model_name=self.settings.ollama_embed_model,
+                base_url=self.settings.ollama_base_url,
+            )
+            LlamaSettings.llm = OllamaLLM(
+                model=self.settings.llm_model,
+                base_url=self.settings.ollama_base_url,
+                request_timeout=600.0,
+            )
 
     @classmethod
     def get_instance(cls, settings: Optional[Settings] = None) -> "Container":
@@ -28,20 +79,70 @@ class Container:
     @classmethod
     def reset_instance(cls) -> None:
         """인스턴스 리셋 (테스트용)"""
+        if cls._instance and cls._instance._neo4j_database:
+            cls._instance._neo4j_database.close()
         cls._instance = None
 
-    @property
-    def database(self) -> Database:
-        """데이터베이스 인스턴스"""
-        if self._database is None:
-            self._database = Database(self.settings.database_url)
-            self._database.create_tables()
-        return self._database
+    def influencer_repository(self) -> InfluencerRepositoryPort:
+        """인플루언서 리포지토리 (Neo4j)"""
+        return Neo4jInfluencerRepository(self.neo4j_database)
 
-    @lru_cache
-    def influencer_repository(self) -> SQLiteInfluencerRepository:
-        """인플루언서 리포지토리"""
-        return SQLiteInfluencerRepository(self.database)
+    # ===== Neo4j =====
+
+    @property
+    def neo4j_database(self) -> Neo4jDatabase:
+        """Neo4j 데이터베이스 인스턴스"""
+        if self._neo4j_database is None:
+            self._neo4j_database = Neo4jDatabase(
+                uri=self.settings.neo4j_uri,
+                username=self.settings.neo4j_username,
+                password=self.settings.neo4j_password,
+            )
+        return self._neo4j_database
+
+    def neo4j_repository(self) -> Neo4jRepository:
+        """Neo4j 리포지토리"""
+        return Neo4jRepository(self.neo4j_database)
+
+    # ===== LlamaIndex =====
+
+    def influencer_vector_index(self) -> InfluencerVectorIndex:
+        """인플루언서 벡터 인덱스 (싱글턴)"""
+        if self._influencer_vector_index is None:
+            self._influencer_vector_index = InfluencerVectorIndex(
+                neo4j_database=self.neo4j_database,
+            )
+        return self._influencer_vector_index
+
+    def kg_query_index(self) -> KnowledgeGraphQueryIndex:
+        """Knowledge Graph 쿼리 인덱스 (싱글턴)"""
+        if self._kg_query_index is None:
+            self._kg_query_index = KnowledgeGraphQueryIndex(
+                neo4j_uri=self.settings.neo4j_uri,
+                neo4j_username=self.settings.neo4j_username,
+                neo4j_password=self.settings.neo4j_password,
+            )
+        return self._kg_query_index
+
+    def match_history_index(self) -> MatchHistoryIndex:
+        """매칭 이력 벡터 인덱스 (싱글턴)"""
+        if self._match_history_index is None:
+            self._match_history_index = MatchHistoryIndex(
+                neo4j_uri=self.settings.neo4j_uri,
+                neo4j_username=self.settings.neo4j_username,
+                neo4j_password=self.settings.neo4j_password,
+            )
+        return self._match_history_index
+
+    def notion_csv_index(self) -> NotionCsvIndex:
+        """Notion CSV 벡터 인덱스 (싱글턴)"""
+        if self._notion_csv_index is None:
+            self._notion_csv_index = NotionCsvIndex(
+                neo4j_uri=self.settings.neo4j_uri,
+                neo4j_username=self.settings.neo4j_username,
+                neo4j_password=self.settings.neo4j_password,
+            )
+        return self._notion_csv_index
 
     def agent_service(self, provider: Optional[str] = None) -> AgentService:
         """Agent 서비스 생성"""
