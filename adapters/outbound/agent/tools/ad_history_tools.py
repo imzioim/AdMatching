@@ -2,6 +2,9 @@
 
 에이전트가 매칭 근거를 제시할 때 사용하는 툴.
 예: "김소영은 뷰티 카테고리 광고를 5건 진행한 이력이 있습니다."
+
+주의: AgentService에서 ad_post_repo를 전달하지 않으므로 현재 비활성화 상태.
+활성화하려면 AgentService와 AgentFactory에 ad_post_repo를 주입해야 한다.
 """
 
 import json

@@ -14,25 +14,28 @@ import json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from infrastructure.container import Container
+from neo4j import GraphDatabase
 
 
-def cypher_query(neo4j_db, query: str):
-    """기존 방식: Cypher 쿼리 직접 실행"""
-    results = neo4j_db.execute_query(query)
-    return results if results else []
+def cypher_query(uri: str, username: str, password: str, query: str):
+    """기존 방식: Cypher 쿼리 직접 실행 (매 호출마다 새 연결 사용)"""
+    driver = GraphDatabase.driver(uri, auth=(username, password))
+    try:
+        records, _, _ = driver.execute_query(query)
+        return [dict(r) for r in records]
+    finally:
+        driver.close()
 
 
 def main():
     container = Container.get_instance()
+    settings = container.settings
 
     # 1. 기존 인덱스 초기화 후 재빌드 (데이터 중복 방지)
     print("매칭 이력 벡터 인덱스 생성 중... (Neo4j 연결)")
     match_index = container.match_history_index()
     match_index.reset()
     match_index.build_index()
-
-    # Neo4j DB 직접 접근 (기존 방식용)
-    neo4j_db = container.neo4j_database
 
     # 2. 전/후 비교 테스트
     print("\n" + "=" * 70)
@@ -44,7 +47,8 @@ def main():
             "question": "뷰티 관련 광고에서 성과가 좋았던 사례는?",
             "cypher": """
                 MATCH (i:Influencer)-[:PROMOTED]->(ad:Advertisement)
-                MATCH (i)-[:SPECIALIZES_IN]->(c:Category {name: 'Beauty'})
+                MATCH (i)-[:SPECIALIZES_IN]->(c:Category)
+                WHERE toLower(c.name) IN ['beauty', '뷰티']
                 RETURN i.name as influencer, ad.product as product,
                        ad.likes as likes, ad.comments as comments,
                        ad.views as views
@@ -56,7 +60,8 @@ def main():
             "question": "테크/가전 리뷰 캠페인에 적합한 인플루언서 실적은?",
             "cypher": """
                 MATCH (i:Influencer)-[:PROMOTED]->(ad:Advertisement)
-                MATCH (i)-[:SPECIALIZES_IN]->(c:Category {name: 'Tech'})
+                MATCH (i)-[:SPECIALIZES_IN]->(c:Category)
+                WHERE toLower(c.name) IN ['tech', '테크']
                 RETURN i.name as influencer, ad.product as product,
                        ad.concept_keywords as concept,
                        ad.likes as likes, ad.views as views
@@ -69,7 +74,8 @@ def main():
             "cypher": """
                 MATCH (i:Influencer)-[:PROMOTED]->(ad:Advertisement)
                 MATCH (adv:Advertiser)-[:CREATED_AD]->(ad)
-                MATCH (i)-[:SPECIALIZES_IN]->(c:Category {name: 'Fashion'})
+                MATCH (i)-[:SPECIALIZES_IN]->(c:Category)
+                WHERE toLower(c.name) IN ['fashion', '패션']
                 RETURN i.name as influencer, adv.name as advertiser,
                        ad.product as product, ad.likes as likes,
                        ad.comments as comments
@@ -88,7 +94,10 @@ def main():
         print("\n[기존] Cypher 직접 질의:")
         print(f"  쿼리: {comp['cypher'].strip()}")
         try:
-            cypher_result = cypher_query(neo4j_db, comp["cypher"])
+            cypher_result = cypher_query(
+                settings.neo4j_uri, settings.neo4j_username, settings.neo4j_password,
+                comp["cypher"]
+            )
             print(f"  결과: {json.dumps(cypher_result, ensure_ascii=False, indent=4)}")
         except Exception as e:
             print(f"  오류: {e}")

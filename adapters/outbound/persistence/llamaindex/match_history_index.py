@@ -35,7 +35,12 @@ class MatchHistoryIndex:
         )
 
     def _load_match_documents(self) -> List[Document]:
-        """Neo4j에서 과거 매칭/프로모션 이력을 불러와 Document로 변환"""
+        """Neo4j에서 과거 매칭/프로모션 이력을 불러와 Document로 변환
+
+        두 가지 데이터 소스를 병합:
+        - 쿼리 1: Notion 임포트 데이터 (PROMOTED 관계 - 실제 광고 집행 실적, 좋아요/댓글/조회수)
+        - 쿼리 2: Repository 매칭 데이터 (MATCHED_WITH 관계 - 캠페인 계약 정보, 평점)
+        """
         driver = GraphDatabase.driver(
             self._neo4j_uri,
             auth=(self._neo4j_username, self._neo4j_password),
@@ -67,6 +72,11 @@ class MatchHistoryIndex:
             """)
             for record in results:
                 data = record.data()
+
+                # 광고주 불명확하거나 제품명 없는 저품질 데이터 제외
+                if not data.get("product") or "확실하지 않음" in str(data.get("advertiser_name", "")):
+                    continue
+
                 categories_text = ", ".join(data["categories"]) if data["categories"] else "미분류"
 
                 doc = Document(

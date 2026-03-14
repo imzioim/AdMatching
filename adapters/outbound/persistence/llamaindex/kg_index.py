@@ -4,7 +4,7 @@ from typing import Optional, List
 
 from llama_index.core import KnowledgeGraphIndex, StorageContext, Document
 from llama_index.graph_stores.neo4j import Neo4jGraphStore
-from neo4j import GraphDatabase
+from neo4j import GraphDatabase  # _load_graph_documents에서 사용
 
 
 class KnowledgeGraphQueryIndex:
@@ -28,13 +28,10 @@ class KnowledgeGraphQueryIndex:
     def _load_graph_documents(self) -> List[Document]:
         """Neo4j에서 기존 관계 데이터를 불러와 Document로 변환
 
-        두 가지 스키마의 데이터를 모두 로드:
-        1) Notion 임포트 스키마 (과거 실적 데이터)
-           - Advertisement: product, product_category, concept_keywords, likes, comments, views
-           - 관계: PROMOTED, TARGETS_CATEGORY
-        2) Repository 스키마 (캠페인 매칭 데이터)
-           - Advertisement: title, concept, item, budget, status
-           - 관계: MATCHED_WITH, BELONGS_TO, TARGETS_PLATFORM
+        세 가지 데이터를 순서대로 로드:
+        1) 인플루언서 프로필: 이름, 핸들, 전문 카테고리, 활동 플랫폼, 팔로워 수, 참여율
+        2) Notion 임포트 스키마 (과거 광고 실적): PROMOTED 관계, 좋아요/댓글/조회수
+        3) Repository 스키마 (캠페인 매칭): MATCHED_WITH 관계, 계약금/평점/상태
         """
         driver = GraphDatabase.driver(
             self._neo4j_uri,
@@ -174,6 +171,18 @@ class KnowledgeGraphQueryIndex:
         )
         return self._index
 
+    def load_existing(self) -> KnowledgeGraphIndex:
+        """기존 Neo4j 트리플에서 인덱스 로드 (LLM 재추출 없음)"""
+        storage_context = StorageContext.from_defaults(
+            graph_store=self._graph_store
+        )
+        self._index = KnowledgeGraphIndex(
+            nodes=[],
+            storage_context=storage_context,
+            include_embeddings=True,
+        )
+        return self._index
+
     def get_index(self) -> KnowledgeGraphIndex:
         """인덱스 반환 (없으면 빌드)"""
         if self._index is None:
@@ -183,6 +192,7 @@ class KnowledgeGraphQueryIndex:
     def query(self, query_text: str) -> str:
         """자연어로 Knowledge Graph 질의"""
         index = self.get_index()
+
         query_engine = index.as_query_engine(
             include_text=True,
             response_mode="tree_summarize",

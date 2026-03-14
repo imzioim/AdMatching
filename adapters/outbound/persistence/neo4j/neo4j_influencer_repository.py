@@ -20,7 +20,11 @@ class Neo4jInfluencerRepository(InfluencerRepositoryPort):
         self.db = database
 
     def _to_entity(self, node_data: dict, categories: List[str], platforms: List[dict]) -> Influencer:
-        """Neo4j 노드 데이터를 Influencer 엔티티로 변환"""
+        """Neo4j 노드 데이터를 Influencer 엔티티로 변환
+
+        - 플랫폼 타입 문자열을 PlatformType Enum으로 변환 (변환 실패 시 해당 플랫폼 스킵)
+        - Neo4j DateTime 객체를 Python datetime으로 변환 (to_native() 호출)
+        """
         platform_dict = {}
         for p in platforms:
             if p.get("platform") and p.get("followers") is not None:
@@ -135,7 +139,13 @@ class Neo4jInfluencerRepository(InfluencerRepositoryPort):
         return entities[0] if entities else None
 
     def find_all(self, skip: int = 0, limit: int = 100, filters: Optional[dict] = None) -> List[Influencer]:
-        """모든 인플루언서 조회 (페이지네이션)"""
+        """활성 인플루언서 조회 (is_active=true인 것만, 페이지네이션 지원)
+
+        filters 옵션 (DB 조회 후 메모리에서 적용):
+          - category: 카테고리명 포함 여부
+          - platform: 플랫폼 일치 여부
+          - min_followers / max_followers: 전체 팔로워 합계 범위
+        """
         records = self.db.execute_query("""
             MATCH (i:Influencer {is_active: true})
             OPTIONAL MATCH (i)-[:SPECIALIZES_IN]->(c:Category)

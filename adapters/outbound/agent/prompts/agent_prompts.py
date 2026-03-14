@@ -5,7 +5,7 @@ Knowledge Graph를 활용하여 깊이 있는 분석과 추천을 제공합니�
 
 ## 사용 가능한 도구
 
-### 기본 검색 도구 (SQLite)
+### 기본 검색 도구 (Neo4j)
 1. `search_influencers_by_category`: 카테고리로 인플루언서 검색
 2. `search_influencers_by_platform`: 플랫폼으로 인플루언서 검색
 3. `search_influencers_by_followers`: 팔로워 범위로 인플루언서 검색

@@ -13,25 +13,39 @@ import json
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from infrastructure.container import Container
+from neo4j import GraphDatabase
 
 
-def cypher_query(neo4j_db, query: str):
-    """기존 방식: Cypher 쿼리 직접 실행"""
-    results = neo4j_db.execute_query(query)
-    return results if results else []
+def cypher_query(uri: str, username: str, password: str, query: str):
+    """기존 방식: Cypher 쿼리 직접 실행 (매 호출마다 새 연결 사용)"""
+    driver = GraphDatabase.driver(uri, auth=(username, password))
+    try:
+        records, _, _ = driver.execute_query(query)
+        return [dict(r) for r in records]
+    finally:
+        driver.close()
 
 
 def main():
     container = Container.get_instance()
+    settings = container.settings
 
-    # 1. KG 인덱스 생성
-    print("Knowledge Graph 인덱스 생성 중... (Neo4j 연결)")
+    # 1. KG 인덱스 생성 (Entity 노드가 있으면 기존 트리플 재사용)
     kg_index = container.kg_query_index()
-    kg_index.build_index()
-    print("KG 인덱스 생성 완료!\n")
 
-    # Neo4j DB 직접 접근 (기존 방식용)
-    neo4j_db = container.neo4j_database
+    entity_result = cypher_query(
+        settings.neo4j_uri, settings.neo4j_username, settings.neo4j_password,
+        "MATCH (n:Entity) RETURN count(n) as cnt"
+    )
+    entity_count = entity_result[0]["cnt"] if entity_result else 0
+
+    if entity_count > 0:
+        print(f"기존 Entity 노드 {entity_count}개 발견 → 기존 인덱스 로드 (재빌드 생략)")
+        kg_index.load_existing()
+    else:
+        print("Knowledge Graph 인덱스 생성 중... (Neo4j 연결)")
+        kg_index.build_index()
+    print("KG 인덱스 준비 완료!\n")
 
     # 2. 전/후 비교 테스트
     print("=" * 70)
@@ -42,7 +56,8 @@ def main():
         {
             "question": "뷰티 카테고리 인플루언서는 누가 있나?",
             "cypher": """
-                MATCH (i:Influencer)-[:SPECIALIZES_IN]->(c:Category {name: 'Beauty'})
+                MATCH (i:Influencer)-[:SPECIALIZES_IN]->(c:Category)
+                WHERE toLower(c.name) IN ['뷰티', 'beauty']
                 RETURN i.name as name, i.instagram_handle as handle,
                        i.follower_count as follower_count
             """,
@@ -51,7 +66,8 @@ def main():
         {
             "question": "패션 인플루언서가 참여한 광고의 성과는?",
             "cypher": """
-                MATCH (i:Influencer)-[:SPECIALIZES_IN]->(c:Category {name: 'Fashion'})
+                MATCH (i:Influencer)-[:SPECIALIZES_IN]->(c:Category)
+                WHERE toLower(c.name) IN ['패션', 'fashion']
                 MATCH (i)-[:PROMOTED]->(ad:Advertisement)
                 RETURN i.name as influencer, ad.product as product,
                        ad.likes as likes, ad.comments as comments,
@@ -89,7 +105,10 @@ def main():
         print("\n[기존] Cypher 직접 질의:")
         print(f"  쿼리: {comp['cypher'].strip()}")
         try:
-            cypher_result = cypher_query(neo4j_db, comp["cypher"])
+            cypher_result = cypher_query(
+                settings.neo4j_uri, settings.neo4j_username, settings.neo4j_password,
+                comp["cypher"]
+            )
             print(f"  결과: {json.dumps(cypher_result, ensure_ascii=False, indent=4)}")
         except Exception as e:
             print(f"  오류: {e}")
@@ -101,7 +120,9 @@ def main():
             llama_result = kg_index.query(comp["natural"])
             print(f"  답변: {llama_result}")
         except Exception as e:
+            import traceback
             print(f"  오류: {e}")
+            traceback.print_exc()
 
     print(f"\n{'=' * 70}")
     print("  비교 완료")
