@@ -211,3 +211,7 @@ __marimo__/
 .DS_Store
 .idea/
 .claude/
+
+# Evaluation outputs
+evaluation/outputs/
+evaluation/reports/
