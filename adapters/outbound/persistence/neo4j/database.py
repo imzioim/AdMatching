@@ -56,6 +56,14 @@ class Neo4jDatabase:
             result = session.run(query, parameters or {})
             return [record.data() for record in result]
 
+    # DB 레벨 읽기 전용 트랜잭션으로 쿼리 실행 (쓰기 시도 시 DB가 직접 차단)
+    def execute_read(self, query: str, parameters: Dict[str, Any] = None) -> List[Dict[str, Any]]:
+        with self.get_session() as session:
+            result = session.execute_read(
+                lambda tx: list(tx.run(query, parameters or {}))
+            )
+            return [record.data() for record in result]
+
     # 쓰기용 Cypher 쿼리를 트랜잭션으로 실행 (생성/수정/삭제)
     def execute_write(self, query: str, parameters: Dict[str, Any] = None) -> List[Dict[str, Any]]:
         with self.get_session() as session:

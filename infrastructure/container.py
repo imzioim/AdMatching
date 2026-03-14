@@ -1,10 +1,12 @@
-from functools import lru_cache
 from typing import Optional
 
 from config.settings import Settings
 from llama_index.core import Settings as LlamaSettings
 from llama_index.embeddings.ollama import OllamaEmbedding
 from llama_index.llms.ollama import Ollama as OllamaLLM
+from llama_index.embeddings.openai import OpenAIEmbedding
+from llama_index.llms.openai import OpenAI as OpenAILLM
+from llama_index.llms.anthropic import Anthropic as AnthropicLLM
 from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
 from adapters.outbound.persistence.neo4j.neo4j_repository import Neo4jRepository
 from adapters.outbound.persistence.neo4j.neo4j_influencer_repository import Neo4jInfluencerRepository
@@ -37,16 +39,35 @@ class Container:
         self._match_history_index: Optional[MatchHistoryIndex] = None
         self._notion_csv_index: Optional[NotionCsvIndex] = None
 
-        # LlamaIndex 글로벌 설정: Ollama 로컬 임베딩 & LLM
-        LlamaSettings.embed_model = OllamaEmbedding(
-            model_name=self.settings.ollama_embed_model,
-            base_url=self.settings.ollama_base_url,
-        )
-        LlamaSettings.llm = OllamaLLM(
-            model=self.settings.llm_model,
-            base_url=self.settings.ollama_base_url,
-            request_timeout=120.0,
-        )
+        # LlamaIndex 글로벌 설정: LLM_PROVIDER에 따라 분기
+        if self.settings.llm_provider == "openai":
+            LlamaSettings.embed_model = OpenAIEmbedding(
+                api_key=self.settings.openai_api_key,
+            )
+            LlamaSettings.llm = OpenAILLM(
+                api_key=self.settings.openai_api_key,
+                model=self.settings.llm_model,
+            )
+        elif self.settings.llm_provider == "anthropic":
+            # Anthropic은 임베딩 API 없음 → 임베딩은 Ollama 유지
+            LlamaSettings.embed_model = OllamaEmbedding(
+                model_name=self.settings.ollama_embed_model,
+                base_url=self.settings.ollama_base_url,
+            )
+            LlamaSettings.llm = AnthropicLLM(
+                api_key=self.settings.anthropic_api_key,
+                model=self.settings.llm_model,
+            )
+        else:  # ollama (기본값)
+            LlamaSettings.embed_model = OllamaEmbedding(
+                model_name=self.settings.ollama_embed_model,
+                base_url=self.settings.ollama_base_url,
+            )
+            LlamaSettings.llm = OllamaLLM(
+                model=self.settings.llm_model,
+                base_url=self.settings.ollama_base_url,
+                request_timeout=600.0,
+            )
 
     @classmethod
     def get_instance(cls, settings: Optional[Settings] = None) -> "Container":
@@ -62,7 +83,6 @@ class Container:
             cls._instance._neo4j_database.close()
         cls._instance = None
 
-    @lru_cache
     def influencer_repository(self) -> InfluencerRepositoryPort:
         """인플루언서 리포지토리 (Neo4j)"""
         return Neo4jInfluencerRepository(self.neo4j_database)
@@ -80,25 +100,20 @@ class Container:
             )
         return self._neo4j_database
 
-    @lru_cache
     def neo4j_repository(self) -> Neo4jRepository:
         """Neo4j 리포지토리"""
         return Neo4jRepository(self.neo4j_database)
 
     # ===== LlamaIndex =====
 
-    @lru_cache
     def influencer_vector_index(self) -> InfluencerVectorIndex:
         """인플루언서 벡터 인덱스 (싱글턴)"""
         if self._influencer_vector_index is None:
             self._influencer_vector_index = InfluencerVectorIndex(
-                neo4j_uri=self.settings.neo4j_uri,
-                neo4j_username=self.settings.neo4j_username,
-                neo4j_password=self.settings.neo4j_password,
+                neo4j_database=self.neo4j_database,
             )
         return self._influencer_vector_index
 
-    @lru_cache
     def kg_query_index(self) -> KnowledgeGraphQueryIndex:
         """Knowledge Graph 쿼리 인덱스 (싱글턴)"""
         if self._kg_query_index is None:
@@ -109,7 +124,6 @@ class Container:
             )
         return self._kg_query_index
 
-    @lru_cache
     def match_history_index(self) -> MatchHistoryIndex:
         """매칭 이력 벡터 인덱스 (싱글턴)"""
         if self._match_history_index is None:
@@ -120,7 +134,6 @@ class Container:
             )
         return self._match_history_index
 
-    @lru_cache
     def notion_csv_index(self) -> NotionCsvIndex:
         """Notion CSV 벡터 인덱스 (싱글턴)"""
         if self._notion_csv_index is None:

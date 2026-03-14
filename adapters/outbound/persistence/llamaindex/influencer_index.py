@@ -7,6 +7,7 @@ from llama_index.core import VectorStoreIndex, Document, StorageContext
 from llama_index.vector_stores.neo4jvector import Neo4jVectorStore
 
 from domain.entities.influencer import Influencer
+from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
 
 
 class InfluencerVectorIndex:
@@ -16,15 +17,13 @@ class InfluencerVectorIndex:
     자연어 쿼리로 의미적으로 유사한 인플루언서를 검색합니다.
     """
 
-    def __init__(self, neo4j_uri: str, neo4j_username: str, neo4j_password: str):
-        self._neo4j_uri = neo4j_uri
-        self._neo4j_username = neo4j_username
-        self._neo4j_password = neo4j_password
+    def __init__(self, neo4j_database: Neo4jDatabase):
+        self._db = neo4j_database
         self._index: Optional[VectorStoreIndex] = None
         self._vector_store = Neo4jVectorStore(
-            username=neo4j_username,
-            password=neo4j_password,
-            url=neo4j_uri,
+            username=neo4j_database._username,
+            password=neo4j_database._password,
+            url=neo4j_database.uri,
             embedding_dimension=1024,
             index_name="influencer_vector_idx",
             node_label="InfluencerEmbedding",
@@ -82,18 +81,13 @@ class InfluencerVectorIndex:
     def retrieve(self, query_text: str, top_k: int = 10) -> str:
         """자연어로 인플루언서 검색 (직접 Cypher 벡터 검색 - 쿼리 임베딩 정확 적용)"""
         from llama_index.core import Settings as LlamaSettings
-        from neo4j import GraphDatabase
 
-        # 1. 쿼리 임베딩 생성 (Ollama)
+        # 1. 쿼리 임베딩 생성
         query_embedding = LlamaSettings.embed_model.get_query_embedding(query_text)
 
         # 2. Neo4j 직접 벡터 유사도 검색 (LlamaIndex 래퍼 우회)
-        driver = GraphDatabase.driver(
-            self._neo4j_uri,
-            auth=(self._neo4j_username, self._neo4j_password)
-        )
         results = []
-        with driver.session() as session:
+        with self._db.get_session() as session:
             records = session.run(
                 "CALL db.index.vector.queryNodes($index_name, $top_k, $embedding) "
                 "YIELD node, score "
@@ -108,29 +102,25 @@ class InfluencerVectorIndex:
                     "score": round(record["score"], 4),
                     "metadata": {"influencer_id": record["influencer_id"]},
                 })
-        driver.close()
 
         return json.dumps(results, ensure_ascii=False, indent=2)
 
     def retrieve_with_rerank(self, query_text: str, top_k: int = 3, candidate_k: int = 15) -> str:
         """시맨틱 + 하이브리드 + LLM 재순위 통합 검색 (가장 정확)
 
-        방법 2 (하이브리드): 벡터 검색 후 Neo4j 그래프에서 카테고리 정보 조인
-        방법 3 (LLM 재순위): candidate_k개 후보 중 LLM이 top_k명 최종 선택
+        1단계 (벡터 검색): 쿼리를 임베딩 벡터로 변환
+        2단계 (하이브리드): Neo4j 벡터 인덱스에서 candidate_k개 후보 추출 + 그래프 카테고리 조인
+        3단계 (LLM 재순위): 후보 목록을 LLM에 전달해 캠페인 도메인 기준 top_k명 최종 선택
+        4단계 (스코어 보정): 같은 도메인에서 점수 차이가 큰 후보가 누락된 경우 자동 교체
         """
         from llama_index.core import Settings as LlamaSettings
-        from neo4j import GraphDatabase
 
         # 1. 쿼리 임베딩
         query_embedding = LlamaSettings.embed_model.get_query_embedding(query_text)
 
         # 2. 하이브리드: 벡터 검색 + Neo4j 그래프 카테고리 조인
-        driver = GraphDatabase.driver(
-            self._neo4j_uri,
-            auth=(self._neo4j_username, self._neo4j_password)
-        )
         candidates = []
-        with driver.session() as session:
+        with self._db.get_session() as session:
             records = session.run(
                 "CALL db.index.vector.queryNodes($index_name, $candidate_k, $embedding) "
                 "YIELD node, score "
@@ -148,7 +138,6 @@ class InfluencerVectorIndex:
                     "influencer_id": record["influencer_id"],
                     "categories": list(record["categories"]),
                 })
-        driver.close()
 
         if not candidates:
             return json.dumps([], ensure_ascii=False)
@@ -215,19 +204,13 @@ class InfluencerVectorIndex:
 
     def reset(self) -> None:
         """인덱스 초기화 (Neo4j에서 InfluencerEmbedding 노드 및 벡터 인덱스 삭제)"""
-        from neo4j import GraphDatabase
-        driver = GraphDatabase.driver(
-            self._neo4j_uri,
-            auth=(self._neo4j_username, self._neo4j_password)
-        )
-        with driver.session() as session:
+        with self._db.get_session() as session:
             session.run("MATCH (n:InfluencerEmbedding) DETACH DELETE n")
             session.run("DROP INDEX influencer_vector_idx IF EXISTS")
-        driver.close()
         self._vector_store = Neo4jVectorStore(
-            username=self._neo4j_username,
-            password=self._neo4j_password,
-            url=self._neo4j_uri,
+            username=self._db._username,
+            password=self._db._password,
+            url=self._db.uri,
             embedding_dimension=1024,
             index_name="influencer_vector_idx",
             node_label="InfluencerEmbedding",

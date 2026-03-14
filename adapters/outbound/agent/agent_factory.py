@@ -63,7 +63,7 @@ class AgentFactory:
 
         # 2. Tools 생성 (repository 주입)
         tools = [
-            # 기존 SQLite 기반 Tools
+            # Neo4j 기반 기본 검색 Tools (InfluencerRepositoryPort 경유)
             create_search_by_category_tool(influencer_repo),
             create_search_by_platform_tool(influencer_repo),
             create_search_by_followers_tool(influencer_repo),
@@ -83,7 +83,7 @@ class AgentFactory:
         agent = create_agent(
             model=llm,
             tools=tools,
-            prompt=AGENT_SYSTEM_PROMPT,
+            system_prompt=AGENT_SYSTEM_PROMPT,
         )
 
         return agent

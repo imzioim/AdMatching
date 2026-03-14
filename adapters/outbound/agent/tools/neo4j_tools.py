@@ -196,7 +196,7 @@ def query_knowledge_graph(cypher_query: str) -> str:
     try:
         container = Container.get_instance()
         db = container.neo4j_database
-        results = db.execute_query(cypher_query)
+        results = db.execute_read(cypher_query)
         if not results:
             return "결과가 없습니다."
         return json.dumps(results, ensure_ascii=False, indent=2, default=str)

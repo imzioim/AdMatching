@@ -6,9 +6,9 @@ class Settings(BaseSettings):
     """애플리케이션 설정"""
 
     # Database - Neo4j
-    neo4j_uri: str = "bolt://localhost:7687"
-    neo4j_username: str = "neo4j"
-    neo4j_password: str = "password123"
+    neo4j_uri: str = ""
+    neo4j_username: str = ""
+    neo4j_password: str = ""
 
     # LLM Configuration
     llm_provider: str = "ollama"  # "openai", "anthropic", or "ollama"
@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     ollama_base_url: str = "http://localhost:11434"
-    ollama_embed_model: str = "nomic-embed-text"
+    ollama_embed_model: str = "bge-m3"
 
     # Instagram Scraper (선택)
     instagram_username: Optional[str] = None
