@@ -44,44 +44,52 @@ def main():
 
     comparisons = [
         {
-            "question": "뷰티 관련 광고에서 성과가 좋았던 사례는?",
+            # Cypher: 임의 threshold(0.5%)로 계산 → 기준이 주관적
+            # RAG: "폭발적"이라는 상대적 패턴을 의미적으로 이해
+            "question": "팔로워 대비 댓글 반응이 폭발적이었던 광고 사례는?",
             "cypher": """
                 MATCH (i:Influencer)-[:PROMOTED]->(ad:Advertisement)
-                MATCH (i)-[:SPECIALIZES_IN]->(c:Category)
-                WHERE toLower(c.name) IN ['beauty', '뷰티']
-                RETURN i.name as influencer, ad.product as product,
-                       ad.likes as likes, ad.comments as comments,
-                       ad.views as views
-                ORDER BY ad.likes DESC LIMIT 5
+                WHERE ad.comments IS NOT NULL AND i.follower_count > 0
+                WITH i, ad,
+                     toFloat(ad.comments) / i.follower_count * 100 AS ratio
+                WHERE ratio > 0.5
+                RETURN i.name AS influencer, i.follower_count AS followers,
+                       ad.product AS product, ad.comments AS comments,
+                       round(ratio * 100) / 100 AS comment_ratio_pct
+                ORDER BY ratio DESC LIMIT 5
             """,
-            "natural": "뷰티 관련 광고에서 좋아요가 많았던 성공 사례",
+            "natural": "팔로워 대비 댓글 반응이 폭발적이었던 광고 사례",
         },
         {
-            "question": "테크/가전 리뷰 캠페인에 적합한 인플루언서 실적은?",
+            # Cypher: engagement_rate > 0.05 임의 threshold → 기준이 주관적
+            # RAG: "참여율이 높다"는 맥락 + 실제 성과 패턴을 의미적으로 이해
+            "question": "참여율이 높은 인플루언서의 광고 캠페인 사례는?",
             "cypher": """
                 MATCH (i:Influencer)-[:PROMOTED]->(ad:Advertisement)
-                MATCH (i)-[:SPECIALIZES_IN]->(c:Category)
-                WHERE toLower(c.name) IN ['tech', '테크']
-                RETURN i.name as influencer, ad.product as product,
-                       ad.concept_keywords as concept,
-                       ad.likes as likes, ad.views as views
-                ORDER BY ad.views DESC LIMIT 5
+                WHERE i.engagement_rate IS NOT NULL AND i.engagement_rate > 0.05
+                RETURN i.name AS influencer,
+                       i.engagement_rate AS engagement_rate,
+                       ad.product AS product,
+                       ad.likes AS likes, ad.comments AS comments
+                ORDER BY i.engagement_rate DESC LIMIT 5
             """,
-            "natural": "테크 가젯 리뷰 캠페인에서 높은 조회수를 기록한 인플루언서",
+            "natural": "참여율이 높은 인플루언서의 광고 캠페인 사례",
         },
         {
-            "question": "패션 브랜드와 협업한 인플루언서 실적은?",
+            # Cypher: 팔로워 20만 이하 + 좋아요 5000 이상으로 임의 분류
+            # RAG: "소규모인데 바이럴"이라는 맥락을 통합적으로 이해
+            "question": "구독자 규모가 작아도 높은 바이럴 효과를 낸 광고 사례는?",
             "cypher": """
                 MATCH (i:Influencer)-[:PROMOTED]->(ad:Advertisement)
-                MATCH (adv:Advertiser)-[:CREATED_AD]->(ad)
-                MATCH (i)-[:SPECIALIZES_IN]->(c:Category)
-                WHERE toLower(c.name) IN ['fashion', '패션']
-                RETURN i.name as influencer, adv.name as advertiser,
-                       ad.product as product, ad.likes as likes,
-                       ad.comments as comments
-                ORDER BY ad.likes DESC LIMIT 5
+                WHERE i.follower_count < 200000 AND ad.likes > 5000
+                WITH i, ad,
+                     toFloat(ad.likes) / i.follower_count * 100 AS like_ratio
+                RETURN i.name AS influencer, i.follower_count AS followers,
+                       ad.product AS product, ad.likes AS likes,
+                       round(like_ratio * 100) / 100 AS like_ratio_pct
+                ORDER BY like_ratio DESC LIMIT 5
             """,
-            "natural": "패션 브랜드 광고에서 참여율이 높았던 인플루언서 사례",
+            "natural": "구독자 규모가 작아도 높은 바이럴 효과를 낸 광고 사례",
         },
     ]
 
