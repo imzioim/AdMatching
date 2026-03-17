@@ -1,3 +1,6 @@
+# Instagram session files (contains auth tokens - never commit)
+.instagram_sessions/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -210,3 +213,5 @@ __marimo__/
 *.db
 .DS_Store
 .idea/
+nul
+.claude/
