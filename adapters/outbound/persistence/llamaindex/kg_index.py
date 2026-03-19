@@ -28,10 +28,9 @@ class KnowledgeGraphQueryIndex:
     def _load_graph_documents(self) -> List[Document]:
         """Neo4j에서 기존 관계 데이터를 불러와 Document로 변환
 
-        세 가지 데이터를 순서대로 로드:
-        1) 인플루언서 프로필: 이름, 핸들, 전문 카테고리, 활동 플랫폼, 팔로워 수, 참여율
-        2) Notion 임포트 스키마 (과거 광고 실적): PROMOTED 관계, 좋아요/댓글/조회수
-        3) Repository 스키마 (캠페인 매칭): MATCHED_WITH 관계, 계약금/평점/상태
+        두 가지 데이터를 순서대로 로드:
+        1) Notion 임포트 스키마 (과거 광고 실적): PROMOTED 관계, 광고주/제품/성과 + 인플루언서 프로필 통합
+        2) Repository 스키마 (캠페인 매칭): MATCHED_WITH 관계, 계약금/평점/상태
         """
         driver = GraphDatabase.driver(
             self._neo4j_uri,
@@ -41,54 +40,40 @@ class KnowledgeGraphQueryIndex:
         documents = []
 
         with driver.session() as session:
-            # [쿼리 1] 인플루언서 프로필: 이름, 핸들, 전문 카테고리, 활동 플랫폼, 팔로워 수, 참여율
-            results = session.run("""
-                MATCH (i:Influencer)-[:SPECIALIZES_IN]->(c:Category)
-                OPTIONAL MATCH (i)-[:ACTIVE_ON]->(p:Platform)
-                WITH i, collect(DISTINCT c.name) as categories,
-                     collect(DISTINCT p.name) as platforms
-                RETURN i.name as name, i.id as id,
-                       i.instagram_handle as handle,
-                       i.engagement_rate as engagement_rate,
-                       i.follower_count as follower_count,
-                       categories, platforms
-            """)
-            for record in results:
-                data = record.data()
-                platforms_text = ", ".join(
-                    p for p in data["platforms"] if p
-                )
-                doc = Document(
-                    text=f"인플루언서 '{data['name']}'({data['handle']})은(는) "
-                         f"{', '.join(data['categories'])} 카테고리 전문이며, "
-                         f"{platforms_text}에서 활동합니다. "
-                         f"팔로워: {data['follower_count']}명, "
-                         f"참여율: {data['engagement_rate']}.",
-                    metadata={"node_type": "influencer", "influencer_id": data["id"]},
-                )
-                documents.append(doc)
-
-            # [쿼리 2] 과거 광고 실적(Notion): 광고주/제품/컨셉, 성과(좋아요/댓글/조회수), 참여 인플루언서
+            # [쿼리 1] 과거 광고 실적(Notion) + 인플루언서 프로필 통합
+            # seed 데이터 삭제 후 쿼리 1(인플루언서 프로필 전용)을 제거하고 여기에 통합
             results = session.run("""
                 MATCH (adv:Advertiser)-[:CREATED_AD]->(ad:Advertisement)
                 OPTIONAL MATCH (i:Influencer)-[:PROMOTED]->(ad)
-                WITH adv, ad, collect(DISTINCT i.name) as promoters
+                OPTIONAL MATCH (i)-[:SPECIALIZES_IN]->(c:Category)
+                OPTIONAL MATCH (i)-[:ACTIVE_ON]->(p:Platform)
+                WITH adv, ad,
+                     collect(DISTINCT i.name) as promoters,
+                     collect(DISTINCT c.name) as categories,
+                     collect(DISTINCT p.name) as platforms,
+                     max(i.follower_count) as follower_count,
+                     max(i.engagement_rate) as engagement_rate
                 RETURN adv.name as advertiser, adv.industry as industry,
                        ad.product as product,
                        ad.product_category as product_category,
                        ad.concept_keywords as concept_keywords,
                        ad.likes as likes, ad.comments as comments,
                        ad.views as views,
-                       promoters
+                       promoters, categories, platforms,
+                       follower_count, engagement_rate
             """)
             for record in results:
                 data = record.data()
-                promoters_text = ""
                 promoter_names = [n for n in data["promoters"] if n]
+                promoters_text = ""
                 if promoter_names:
+                    categories_text = ", ".join(c for c in data["categories"] if c)
+                    platforms_text = ", ".join(p for p in data["platforms"] if p)
                     promoters_text = (
-                        f" 프로모션 참여 인플루언서: "
-                        f"{', '.join(promoter_names)}."
+                        f" 프로모션 참여 인플루언서: {', '.join(promoter_names)}"
+                        f"(카테고리: {categories_text}, 플랫폼: {platforms_text}, "
+                        f"팔로워: {data['follower_count']}명, "
+                        f"참여율: {data['engagement_rate']})."
                     )
 
                 engagement_text = ""
@@ -112,7 +97,7 @@ class KnowledgeGraphQueryIndex:
                 )
                 documents.append(doc)
 
-            # [쿼리 3] 캠페인 매칭(Repository): 광고주 캠페인 정보, 매칭된 인플루언서, 계약 상태/금액/평점
+            # [쿼리 2] 캠페인 매칭(Repository): 광고주 캠페인 정보, 매칭된 인플루언서, 계약 상태/금액/평점
             results = session.run("""
                 MATCH (i:Influencer)-[m:MATCHED_WITH]->(ad:Advertisement)
                 MATCH (adv:Advertiser)-[:CREATED_AD]->(ad)
