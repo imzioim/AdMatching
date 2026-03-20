@@ -1,5 +1,5 @@
 """
-Notion CSV 데이터를 Neo4j로 임포트하는 스크립트
+과거 광고 데이터(CSV)를 Neo4j로 임포트하는 스크립트
 
 CSV 컬럼:
 - 인플루언서: category, influencer_name, instagram_handle, profile_url, follower_count
@@ -7,10 +7,10 @@ CSV 컬럼:
 - 광고: product, product_category, concept_keywords, post_date, post_url, likes, comments, views
 
 사용법:
-1. Notion에서 CSV 내보내기
-2. data/influencer_ads_collected_notion.csv 위치에 저장
-3. uv run python scripts/import_notion_data.py          # 임포트 + description 자동 생성
-4. uv run python scripts/import_notion_data.py --no-enrich  # 임포트만 (빠름)
+1. CSV 파일 준비 (Notion 내보내기 또는 data_collection_helper.py로 생성)
+2. data/collected_ads_history.csv 위치에 저장
+3. uv run python scripts/import_collected_ad_data.py          # 임포트 + description 자동 생성
+4. uv run python scripts/import_collected_ad_data.py --no-enrich  # 임포트만 (빠름)
 """
 
 import argparse
@@ -187,8 +187,8 @@ def enrich_descriptions(neo4j_db, handles: list[str]) -> None:
     print(f"\nDescription 생성 완료: 성공 {success}명 / 실패 {fail}명")
 
 
-def import_data_from_notion(csv_path: str, enrich: bool = True):
-    """Notion CSV에서 전체 데이터 임포트"""
+def import_collected_ad_data(csv_path: str, enrich: bool = True):
+    """과거 광고 데이터 CSV에서 전체 데이터 임포트"""
 
     container = Container.get_instance()
     neo4j_repo = container.neo4j_repository()
@@ -295,7 +295,7 @@ def import_data_from_notion(csv_path: str, enrich: bool = True):
                     i.is_active = true,
                     i.updated_at = datetime()
                 SET i:Real,
-                    i.data_source = 'notion'
+                    i.data_source = 'collected_ad_history'
                 RETURN i
                 """
                 run_query(neo4j_db, influencer_query, {
@@ -337,7 +337,7 @@ def import_data_from_notion(csv_path: str, enrich: bool = True):
                     a.id = $id,
                     a.industry = $industry,
                     a.created_at = datetime(),
-                    a.data_source = 'notion'
+                    a.data_source = 'collected_ad_history'
                 RETURN a
                 """
                 run_query(neo4j_db, advertiser_query, {
@@ -435,7 +435,7 @@ def import_data_from_notion(csv_path: str, enrich: bool = True):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Notion CSV -> Neo4j 임포트")
+    parser = argparse.ArgumentParser(description="과거 광고 데이터(CSV) -> Neo4j 임포트")
     parser.add_argument(
         "--no-enrich",
         action="store_true",
@@ -445,26 +445,26 @@ def main():
         "--csv",
         type=str,
         default=None,
-        help="CSV 파일 경로 (기본: data/influencer_ads_collected_notion.csv)",
+        help="CSV 파일 경로 (기본: data/collected_ads_history.csv)",
     )
     args = parser.parse_args()
 
     csv_path = Path(args.csv) if args.csv else (
-        Path(__file__).parent.parent / "data" / "influencer_ads_collected_notion.csv"
+        Path(__file__).parent.parent / "data" / "collected_ads_history.csv"
     )
 
     if not csv_path.exists():
         print(f"CSV file not found: {csv_path}")
         return
 
-    print("=== Notion CSV -> Neo4j Import ===")
+    print("=== 과거 광고 데이터(CSV) -> Neo4j Import ===")
     print(f"File: {csv_path}")
     if args.no_enrich:
         print("Description 자동 생성: 건너뜀 (--no-enrich)\n")
     else:
         print("Description 자동 생성: 활성화 (건너뛰려면 --no-enrich)\n")
 
-    import_data_from_notion(str(csv_path), enrich=not args.no_enrich)
+    import_collected_ad_data(str(csv_path), enrich=not args.no_enrich)
 
 
 if __name__ == "__main__":

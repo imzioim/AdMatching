@@ -29,8 +29,8 @@ class KnowledgeGraphQueryIndex:
         """Neo4j에서 기존 관계 데이터를 불러와 Document로 변환
 
         두 가지 데이터를 순서대로 로드:
-        1) Notion 임포트 스키마 (과거 광고 실적): PROMOTED 관계, 광고주/제품/성과 + 인플루언서 프로필 통합
-        2) Repository 스키마 (캠페인 매칭): MATCHED_WITH 관계, 계약금/평점/상태
+        1) 과거 광고 데이터 (CollectedAdHistory): PROMOTED 관계, 광고주/제품/성과 + 인플루언서 프로필 통합
+        2) 플랫폼 매칭 데이터 (PlatformAdMatch): MATCHED_WITH 관계, 계약금/평점/상태
         """
         driver = GraphDatabase.driver(
             self._neo4j_uri,
@@ -40,7 +40,7 @@ class KnowledgeGraphQueryIndex:
         documents = []
 
         with driver.session() as session:
-            # [쿼리 1] 과거 광고 실적(Notion) + 인플루언서 프로필 통합
+            # [쿼리 1] 과거 광고 데이터 (CollectedAdHistory) + 인플루언서 프로필 통합
             # seed 데이터 삭제 후 쿼리 1(인플루언서 프로필 전용)을 제거하고 여기에 통합
             results = session.run("""
                 MATCH (adv:Advertiser)-[:CREATED_AD]->(ad:Advertisement)
@@ -97,7 +97,7 @@ class KnowledgeGraphQueryIndex:
                 )
                 documents.append(doc)
 
-            # [쿼리 2] 캠페인 매칭(Repository): 광고주 캠페인 정보, 매칭된 인플루언서, 계약 상태/금액/평점
+            # [쿼리 2] 플랫폼 매칭 데이터 (PlatformAdMatch): 광고주 캠페인 정보, 매칭된 인플루언서, 계약 상태/금액/평점
             results = session.run("""
                 MATCH (i:Influencer)-[m:MATCHED_WITH]->(ad:Advertisement)
                 MATCH (adv:Advertiser)-[:CREATED_AD]->(ad)

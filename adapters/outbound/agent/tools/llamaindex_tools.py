@@ -113,8 +113,8 @@ def search_similar_campaigns(ad_concept: str, ad_item: str) -> str:
 
 
 @tool
-def search_notion_ad_data(query: str) -> str:
-    """Notion에서 수집한 실제 인플루언서 광고 캠페인 데이터를 검색합니다.
+def search_collected_ad_data(query: str) -> str:
+    """수집한 과거 인플루언서 광고 캠페인 데이터를 검색합니다.
 
     실제 인스타그램/유튜브에서 수집한 광고 캠페인 원본 데이터를 기반으로 검색합니다.
     인플루언서, 광고주, 제품, 성과(좋아요/댓글/조회수), 콘텐츠 형식 등
@@ -134,11 +134,11 @@ def search_notion_ad_data(query: str) -> str:
 
     try:
         container = Container.get_instance()
-        notion_index = container.notion_csv_index()
-        results = notion_index.retrieve(query, top_k=5)
+        collected_ad_index = container.collected_ad_index()
+        results = collected_ad_index.retrieve(query, top_k=5)
         return results
     except Exception as e:
-        return f"Notion 광고 데이터 검색 오류: {str(e)}"
+        return f"과거 광고 데이터 검색 오류: {str(e)}"
 
 
 LLAMAINDEX_TOOLS = [
@@ -146,5 +146,5 @@ LLAMAINDEX_TOOLS = [
     query_kg_natural_language,
     analyze_match_history,
     search_similar_campaigns,
-    search_notion_ad_data,
+    search_collected_ad_data,
 ]
