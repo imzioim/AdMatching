@@ -56,7 +56,7 @@ def update_description(neo4j_db, influencer_id: str, instagram_handle: str,
         key_params = {"id": influencer_id}
         match_clause = "MATCH (i:Influencer {id: $id})"
     else:
-        # instagram_handle 기반 (notion import 방식)
+        # instagram_handle 기반 (CSV 임포트 방식)
         neo4j_db.execute_write("""
             MATCH (i:Influencer {instagram_handle: $handle})
             SET i.description = $description,
@@ -173,13 +173,6 @@ def main():
     parser.add_argument("--name", type=str, help="특정 인플루언서 이름만 처리")
     parser.add_argument("--all", action="store_true", help="description 있어도 모두 재생성")
     parser.add_argument(
-        "--source",
-        type=str,
-        choices=["notion", "seed", "all"],
-        default="all",
-        help="처리할 데이터 소스 (기본: all)",
-    )
-    parser.add_argument(
         "--hint",
         type=str,
         default=None,
@@ -202,10 +195,6 @@ def main():
         """, {})
     else:
         targets = fetch_influencers_without_description(neo4j_db)
-
-    # 소스 필터
-    if args.source != "all":
-        targets = [t for t in targets if t.get("data_source") == args.source]
 
     if args.name:
         targets = [t for t in targets if args.name in (t.get("name") or "")]
