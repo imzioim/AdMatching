@@ -133,6 +133,55 @@ def analyze_ad_overall(llm, username: str, ad_vibes: list) -> str:
         return f"(전체 분석 실패: {e})"
 
 
+# ── Neo4j 저장 ────────────────────────────────────────────────────────────
+
+def _save_to_neo4j(settings, username: str, raw_posts: list, posts_analysis: list):
+    """분석된 광고 게시글을 Neo4j에 저장"""
+    from uuid import uuid5, NAMESPACE_DNS
+    from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
+    from adapters.outbound.persistence.neo4j.ad_post_repository import AdPostRepository
+    from domain.entities.ad_post import AdPost
+    from domain.enums.platform_type import PlatformType
+
+    if not settings.neo4j_uri:
+        print("Neo4j 설정이 없어 저장을 건너뜁니다.")
+        return
+
+    # username으로 결정론적 UUID 생성 (같은 username → 항상 같은 UUID)
+    influencer_id = uuid5(NAMESPACE_DNS, f"instagram:{username}")
+
+    db = Neo4jDatabase(
+        uri=settings.neo4j_uri,
+        username=settings.neo4j_username,
+        password=settings.neo4j_password,
+    )
+
+    if not db.verify_connectivity():
+        print("Neo4j 연결 실패 - Neo4j 저장을 건너뜁니다.")
+        return
+
+    repo = AdPostRepository(db)
+    saved = 0
+
+    for raw, analysis in zip(raw_posts, posts_analysis):
+        ad_post = AdPost.create(
+            influencer_id=influencer_id,
+            platform=PlatformType.INSTAGRAM,
+            post_url=raw.post_url,
+            caption=raw.caption,
+            hashtags=raw.hashtags,
+            posted_at=raw.posted_at,
+            ad_category=analysis["ad_vibe"],
+            ai_reason=analysis["reaction"],
+            confidence=1.0,  # 규칙 기반 필터링으로 광고 확정
+        )
+        repo.save(ad_post)
+        saved += 1
+
+    db.close()
+    print(f"Neo4j 저장 완료: {saved}개 광고 게시글")
+
+
 # ── 메인 ───────────────────────────────────────────────────────────────────
 
 def main():
@@ -222,6 +271,9 @@ def main():
         json.dump(result, f, ensure_ascii=False, indent=2)
 
     print(f"\n파일 저장 완료: {output_path}")
+
+    print("\nNeo4j에 저장 중...")
+    _save_to_neo4j(_settings, username, ad_posts, posts_data)
 
 
 if __name__ == "__main__":
