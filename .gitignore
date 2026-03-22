@@ -215,6 +215,3 @@ __marimo__/
 .idea/
 nul
 .claude/
-
-# Instagram scraping output
-data/feed_analysis/
