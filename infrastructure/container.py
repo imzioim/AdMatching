@@ -20,8 +20,8 @@ from adapters.outbound.persistence.llamaindex.kg_index import (
 from adapters.outbound.persistence.llamaindex.match_history_index import (
     MatchHistoryIndex,
 )
-from adapters.outbound.persistence.llamaindex.notion_csv_index import (
-    NotionCsvIndex,
+from adapters.outbound.persistence.llamaindex.collected_ad_index import (
+    CollectedAdIndex,
 )
 from application.services.agent_service import AgentService
 
@@ -37,7 +37,7 @@ class Container:
         self._influencer_vector_index: Optional[InfluencerVectorIndex] = None
         self._kg_query_index: Optional[KnowledgeGraphQueryIndex] = None
         self._match_history_index: Optional[MatchHistoryIndex] = None
-        self._notion_csv_index: Optional[NotionCsvIndex] = None
+        self._collected_ad_index: Optional[CollectedAdIndex] = None
 
         # LlamaIndex 글로벌 설정: LLM_PROVIDER에 따라 분기
         if self.settings.llm_provider == "openai":
@@ -134,15 +134,15 @@ class Container:
             )
         return self._match_history_index
 
-    def notion_csv_index(self) -> NotionCsvIndex:
-        """Notion CSV 벡터 인덱스 (싱글턴)"""
-        if self._notion_csv_index is None:
-            self._notion_csv_index = NotionCsvIndex(
+    def collected_ad_index(self) -> CollectedAdIndex:
+        """과거 광고 데이터 벡터 인덱스 (싱글턴)"""
+        if self._collected_ad_index is None:
+            self._collected_ad_index = CollectedAdIndex(
                 neo4j_uri=self.settings.neo4j_uri,
                 neo4j_username=self.settings.neo4j_username,
                 neo4j_password=self.settings.neo4j_password,
             )
-        return self._notion_csv_index
+        return self._collected_ad_index
 
     def agent_service(self, provider: Optional[str] = None) -> AgentService:
         """Agent 서비스 생성"""

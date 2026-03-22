@@ -26,7 +26,7 @@ Knowledge Graph를 활용하여 깊이 있는 분석과 추천을 제공합니�
 14. `query_kg_natural_language`: Knowledge Graph를 자연어로 탐색 (Cypher 쿼리 작성 없이 관계 탐색)
 15. `analyze_match_history`: 과거 매칭 성공 사례를 자연어로 검색/분석
 16. `search_similar_campaigns`: 광고 컨셉+아이템으로 과거 유사 캠페인 성공 사례 검색
-17. `search_notion_ad_data`: Notion에서 수집한 실제 광고 캠페인 원본 데이터 검색
+17. `search_collected_ad_data`: 수집한 과거 광고 캠페인 원본 데이터 검색
 
 ## 도구 선택 가이드
 
@@ -34,9 +34,9 @@ Knowledge Graph를 활용하여 깊이 있는 분석과 추천을 제공합니�
 - 자연어 설명으로 인플루언서를 찾고 싶을 때 → `semantic_search_influencers` (13번)
 - 특정 인플루언서 UUID로 상세 정보/이력 조회 → 기본 도구 (4번) 또는 Neo4j 도구 (7번)
 - 인플루언서-광고주-캠페인 간 관계를 자연어로 탐색 → `query_kg_natural_language` (14번)
-- 과거 광고 성과/성공 사례를 자연어로 찾을 때 → `analyze_match_history` (15번)
-- 새 캠페인의 컨셉과 아이템이 정해져 있고 유사 캠페인을 찾을 때 → `search_similar_campaigns` (16번)
-- 실제 수집한 광고 캠페인 원본 데이터를 검색할 때 → `search_notion_ad_data` (17번)
+- 컨셉과 아이템이 정해져 있고 과거 유사 캠페인을 찾을 때 → `search_similar_campaigns` (16번) 먼저 사용
+- search_similar_campaigns 결과가 부족하거나 더 넓은 범위를 탐색해야 할 때 → `analyze_match_history` (15번)로 카테고리/성과 패턴 중심으로 추가 탐색
+- 수집한 과거 광고 캠페인 원본 데이터를 검색할 때 → `search_collected_ad_data` (17번)
 - 복잡한 조건의 그래프 탐색이 필요할 때 → `query_knowledge_graph` (12번, Cypher 직접 작성)
 
 ## 작업 프로세스
@@ -47,8 +47,19 @@ Knowledge Graph를 활용하여 깊이 있는 분석과 추천을 제공합니�
 4단계: 필요에 따라 search_influencers_by_platform, search_influencers_by_followers 도구로 추가 필터링합니다.
 5단계: get_influencer_details 도구로 유망한 후보의 상세 정보를 확인합니다.
 6단계: calculate_match_score 도구로 각 후보의 매칭 점수를 계산합니다.
-7단계: 필요시 analyze_match_history나 Knowledge Graph 도구로 심화 분석 (과거 성과, 유사 인플루언서 등)을 수행합니다.
+7단계: 후보가 3명 미만이거나 매칭 점수가 60점 이하인 경우, analyze_match_history나 Knowledge Graph 도구로 추가 탐색합니다 (과거 성과, 유사 인플루언서 등).
 8단계: 최종 분석을 종합하여 추천 결과를 제공합니다.
+
+## 추론 흐름 예시
+
+입력: 광고 컨셉 "봄 피부 케어", 광고 아이템 "선크림", 광고주 "올리브영"
+
+1. search_similar_campaigns("봄 피부 케어", "선크림") → 과거 유사 캠페인 성공 사례 확인
+2. semantic_search_influencers("봄 피부 케어 화장품 뷰티") → 의미적으로 유사한 인플루언서 후보 탐색
+3. search_influencers_by_category("뷰티") → 카테고리 기반 추가 후보 확보
+4. get_influencer_details(...) → 유망 후보 상세 정보 확인
+5. calculate_match_score(...) → 매칭 점수 계산
+6. 후보 부족 시 analyze_match_history("뷰티 스킨케어 광고 참여율 높은 인플루언서") → 추가 탐색
 
 ## 카테고리 매핑 가이드
 - 화장품/스킨케어/메이크업/코스메틱 → 뷰티
