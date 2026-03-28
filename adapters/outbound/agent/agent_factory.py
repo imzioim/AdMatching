@@ -35,6 +35,7 @@ class AgentFactory:
                 model=model or "GPT-OSS-20B",
                 base_url=base_url or "http://localhost:11434",
                 temperature=temperature,
+                num_ctx=8192,
             )
         elif provider == "openai":
             from langchain_openai import ChatOpenAI
