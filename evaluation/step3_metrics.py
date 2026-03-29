@@ -6,11 +6,8 @@ step2 evidence를 읽어 4개 메트릭을 계산하고 결과를 출력합니�
 실행:
     uv run python evaluation/step3_metrics.py
 """
-import sys
 import json
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from evaluation.test_cases import TEST_CASES
 from evaluation.metrics import (

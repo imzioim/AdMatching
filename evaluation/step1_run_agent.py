@@ -9,12 +9,9 @@ Step 1: 에이전트 실행 및 추천 결과 확인
     uv run python evaluation/step1_run_agent.py
     uv run python evaluation/step1_run_agent.py --tc 1    # 특정 케이스만 실행
 """
-import sys
 import json
 import argparse
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from infrastructure.container import Container
 from evaluation.test_cases import TEST_CASES

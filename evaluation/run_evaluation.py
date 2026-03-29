@@ -10,11 +10,6 @@ AI 인플루언서 매칭 에이전트 평가 실행 스크립트
   3. 4개 메트릭 계산 (metrics)
   4. 최종 리포트 생성 + 저장 (report)
 """
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from infrastructure.container import Container
 from evaluation.test_cases import TEST_CASES
 from evaluation.runner import run_test_case

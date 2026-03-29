@@ -6,11 +6,8 @@ step1 결과를 읽어 각 추천 인플루언서의 실제 DB·CSV 데이터를
 실행:
     uv run python evaluation/step2_collect_evidence.py
 """
-import sys
 import json
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from infrastructure.container import Container
 from evaluation.test_cases import TEST_CASES

@@ -1,11 +1,6 @@
 """
 에이전트 실행 모듈: 각 테스트 케이스를 AgentService에 투입하고 결과를 반환합니다.
 """
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from application.services.agent_service import AgentInput, AgentOutput
 from evaluation.test_cases import TestCase
 

@@ -6,11 +6,8 @@ step2(evidence) + step3(metrics) 를 합쳐 최종 리포트를 생성합니다.
 실행:
     uv run python evaluation/step4_report.py
 """
-import sys
 import json
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from evaluation.test_cases import TEST_CASES
 from evaluation.metrics import (
