@@ -215,3 +215,7 @@ __marimo__/
 .idea/
 nul
 .claude/
+
+# Evaluation outputs
+evaluation/outputs/
+evaluation/reports/
