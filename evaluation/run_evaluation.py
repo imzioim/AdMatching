@@ -2,7 +2,7 @@
 AI 인플루언서 매칭 에이전트 평가 실행 스크립트
 
 사용법:
-    uv run python evaluation/run_evaluation.py
+    uv run python -m evaluation.run_evaluation
 
 흐름:
   1. 3개 테스트 케이스 순차 실행 (runner)

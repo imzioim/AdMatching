@@ -4,7 +4,7 @@ Step 4: 최종 리포트 생성
 step2(evidence) + step3(metrics) 를 합쳐 최종 리포트를 생성합니다.
 
 실행:
-    uv run python evaluation/step4_report.py
+    uv run python -m evaluation.step4_report
 """
 import json
 from pathlib import Path

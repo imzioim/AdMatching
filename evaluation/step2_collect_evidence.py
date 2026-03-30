@@ -4,7 +4,7 @@ Step 2: Evidence Pack 수집
 step1 결과를 읽어 각 추천 인플루언서의 실제 DB·CSV 데이터를 수집합니다.
 
 실행:
-    uv run python evaluation/step2_collect_evidence.py
+    uv run python -m evaluation.step2_collect_evidence
 """
 import json
 from pathlib import Path
@@ -77,7 +77,7 @@ def run_step2():
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(all_evidence, f, ensure_ascii=False, indent=2)
     print(f"\n💾 결과 저장: {out_path}")
-    print("다음 단계: uv run python evaluation/step3_metrics.py")
+    print("다음 단계: uv run python -m evaluation.step3_metrics")
 
 
 if __name__ == "__main__":

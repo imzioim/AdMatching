@@ -4,7 +4,7 @@ Step 3: 메트릭 계산
 step2 evidence를 읽어 4개 메트릭을 계산하고 결과를 출력합니다.
 
 실행:
-    uv run python evaluation/step3_metrics.py
+    uv run python -m evaluation.step3_metrics
 """
 import json
 from pathlib import Path
@@ -107,7 +107,7 @@ def run_step3():
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(all_metrics, f, ensure_ascii=False, indent=2)
     print(f"\n\n💾 결과 저장: {out_path}")
-    print("다음 단계: uv run python evaluation/step4_report.py")
+    print("다음 단계: uv run python -m evaluation.step4_report")
 
 
 if __name__ == "__main__":

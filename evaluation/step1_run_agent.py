@@ -6,8 +6,8 @@ Step 1: 에이전트 실행 및 추천 결과 확인
 - 결과는 evaluation/outputs/step1_results.json 에 저장됩니다.
 
 실행:
-    uv run python evaluation/step1_run_agent.py
-    uv run python evaluation/step1_run_agent.py --tc 1    # 특정 케이스만 실행
+    uv run python -m evaluation.step1_run_agent
+    uv run python -m evaluation.step1_run_agent --tc 1    # 특정 케이스만 실행
 """
 import json
 import argparse
@@ -84,7 +84,7 @@ def run_step1(tc_ids: list[int] | None = None):
         json.dump(all_outputs, f, ensure_ascii=False, indent=2)
     print(f"\n\n💾 결과 저장: {out_path}")
     print("─" * 60)
-    print("다음 단계: uv run python evaluation/step2_collect_evidence.py")
+    print("다음 단계: uv run python -m evaluation.step2_collect_evidence")
 
 
 if __name__ == "__main__":
