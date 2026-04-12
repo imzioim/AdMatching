@@ -273,10 +273,19 @@ class InstagramScraperBS4:
         return comments
 
     def _fetch_page(self, page, url: str) -> str:
-        """URL 로드 후 HTML 반환"""
+        """URL 로드 후 HTML 반환. 에러 페이지 감지 시 예외 발생."""
         page.goto(url, wait_until="domcontentloaded", timeout=30_000)
         page.wait_for_timeout(1500)  # JS 렌더링 대기
-        return page.content()
+        html = page.content()
+
+        if "challenge" in page.url:
+            raise RuntimeError(f"Instagram 챌린지 페이지 감지 (계정 확인 필요): {page.url}")
+        if "Too Many Requests" in html or "429" in page.title():
+            raise RuntimeError("Instagram 요청 제한(429) 감지 - 잠시 후 재시도 필요")
+        if "로그인" in page.title() or "Login" in page.title():
+            raise RuntimeError("Instagram 로그인 페이지로 리다이렉트 - 세션 만료")
+
+        return html
 
     def _collect_post_urls(self, page, username: str, max_posts: int) -> List[str]:
         """프로필 페이지에서 게시글 URL 목록 수집 (스크롤로 추가 로드)"""

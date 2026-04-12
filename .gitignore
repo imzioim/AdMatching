@@ -1,6 +1,3 @@
-# Instagram session files (contains auth tokens - never commit)
-.instagram_sessions/
-
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -218,3 +215,6 @@ nul
 
 # Instagram scraping output
 data/feed_analysis/
+
+# Instagram session files (contains auth tokens - never commit)
+.instagram_sessions/
