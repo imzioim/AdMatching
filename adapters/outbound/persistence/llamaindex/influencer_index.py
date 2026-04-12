@@ -33,10 +33,8 @@ class InfluencerVectorIndex:
         """인플루언서 목록으로 벡터 인덱스 생성"""
         documents = []
         for influencer in influencers:
-            # [방법 1] 전문분야를 앞에 명시해 카테고리 벡터 방향을 강화
             doc = Document(
-                text=f"[전문분야: {', '.join(influencer.category_names)}] "
-                     f"{influencer.name}: {influencer.description} "
+                text=f"{influencer.name}: {influencer.description} "
                      f"카테고리: {', '.join(influencer.category_names)}. "
                      f"플랫폼: {', '.join(influencer.platform_dict.keys())}. "
                      f"팔로워: {influencer.total_followers}명. "
@@ -143,10 +141,9 @@ class InfluencerVectorIndex:
             return json.dumps([], ensure_ascii=False)
 
         # 3. LLM 재순위: 후보 목록을 LLM에게 전달해 최적 top_k 선택
-        # 프롬프트 길이 단축: "[전문분야:...] 이름: 설명" 부분만 추출
+        # 프롬프트 길이 단축: "이름: 설명" 부분만 추출
         def _short_text(full_text: str) -> str:
-            text = full_text.split("] ", 1)[-1]       # "[전문분야: ...] " 접두어 제거
-            return text.split(" 카테고리:")[0]         # "카테고리: ..." 이후 제거
+            return full_text.split(" 카테고리:")[0]    # "카테고리: ..." 이후 제거
 
         candidates_text = "\n".join([
             f"{i + 1}. [{', '.join(c['categories'])}] {_short_text(c['text'])} (유사도: {c['score']})"
