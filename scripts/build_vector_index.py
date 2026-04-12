@@ -15,7 +15,7 @@ from infrastructure.container import Container
 def main():
     container = Container.get_instance()
 
-    # 0. is_active 없는 Notion 노드 마이그레이션 (기존 임포트 데이터 호환)
+    # 0. is_active 없는 Influencer 노드 마이그레이션 (기존 임포트 데이터 호환)
     neo4j_db = container.neo4j_database
     migrated = neo4j_db.execute_write(
         "MATCH (i:Influencer) WHERE i.is_active IS NULL SET i.is_active = true RETURN count(i) as cnt",

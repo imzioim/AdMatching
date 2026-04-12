@@ -14,7 +14,7 @@ from uuid import UUID
 
 from domain.entities.ad_post import AdPost
 from domain.enums.platform_type import PlatformType
-from adapters.inbound.instagram.scraper_bs4 import RawPost
+from adapters.inbound.instagram.scraper import RawPost
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,6 @@
-"""LlamaIndex 기반 Notion CSV 직접 인덱싱 파이프라인
+"""LlamaIndex 기반 과거 광고 데이터 직접 인덱싱 파이프라인
 
-Notion에서 수집한 인플루언서 광고 캠페인 CSV 데이터를
+수집한 인플루언서 과거 광고 캠페인 CSV 데이터를
 Neo4j Vector Index에 저장하고 시맨틱 검색에 활용합니다.
 """
 
@@ -33,8 +33,8 @@ def _clean_value(value: str) -> str:
     return value
 
 
-class NotionCsvIndex:
-    """Notion CSV 광고 캠페인 데이터를 벡터 인덱스로 관리
+class CollectedAdIndex:
+    """과거 광고 데이터(CSV)를 벡터 인덱스로 관리
 
     CSV 파일에서 직접 데이터를 읽어 임베딩하여 Neo4j Vector Index에 저장하고,
     자연어 쿼리로 유사한 광고 캠페인/인플루언서를 검색합니다.
@@ -46,7 +46,7 @@ class NotionCsvIndex:
         neo4j_uri: str,
         neo4j_username: str,
         neo4j_password: str,
-        csv_path: str = "./data/influencer_ads_collected_notion.csv",
+        csv_path: str = "./data/collected_ads_history.csv",
     ):
         self._neo4j_uri = neo4j_uri
         self._neo4j_username = neo4j_username
@@ -58,8 +58,8 @@ class NotionCsvIndex:
             password=neo4j_password,
             url=neo4j_uri,
             embedding_dimension=1024,
-            index_name="notion_campaign_vector_idx",
-            node_label="NotionCampaign",
+            index_name="collected_ad_vector_idx",
+            node_label="CollectedAdRecord",
         )
 
     def _load_csv_documents(self) -> List[Document]:
@@ -176,7 +176,7 @@ class NotionCsvIndex:
         self._index = VectorStoreIndex.from_documents(
             documents, storage_context=storage_context
         )
-        print(f"Notion CSV 인덱스 생성 완료: {len(documents)}개 Document")
+        print(f"과거 광고 데이터 인덱스 생성 완료: {len(documents)}개 Document")
         return self._index
 
     def get_index(self) -> VectorStoreIndex:
@@ -192,7 +192,7 @@ class NotionCsvIndex:
         return self._index
 
     def query(self, query_text: str, top_k: int = 5) -> str:
-        """자연어로 Notion 광고 캠페인 데이터 질의 (자연어 요약 응답)"""
+        """자연어로 과거 광고 캠페인 데이터 질의 (자연어 요약 응답)"""
         index = self.get_index()
         query_engine = index.as_query_engine(
             similarity_top_k=top_k,
@@ -218,20 +218,20 @@ class NotionCsvIndex:
         return json.dumps(results, ensure_ascii=False, indent=2)
 
     def reset(self) -> None:
-        """인덱스 초기화 (Neo4j에서 NotionCampaign 노드 전체 삭제)"""
+        """인덱스 초기화 (Neo4j에서 CollectedAdRecord 노드 전체 삭제)"""
         driver = GraphDatabase.driver(
             self._neo4j_uri,
             auth=(self._neo4j_username, self._neo4j_password)
         )
         with driver.session() as session:
-            session.run("MATCH (n:NotionCampaign) DETACH DELETE n")
+            session.run("MATCH (n:CollectedAdRecord) DETACH DELETE n")
         driver.close()
         self._vector_store = Neo4jVectorStore(
             username=self._neo4j_username,
             password=self._neo4j_password,
             url=self._neo4j_uri,
             embedding_dimension=1024,
-            index_name="notion_campaign_vector_idx",
-            node_label="NotionCampaign",
+            index_name="collected_ad_vector_idx",
+            node_label="CollectedAdRecord",
         )
         self._index = None

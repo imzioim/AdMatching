@@ -218,3 +218,7 @@ data/feed_analysis/
 
 # Instagram session files (contains auth tokens - never commit)
 .instagram_sessions/
+
+# Evaluation outputs
+evaluation/outputs/
+evaluation/reports/

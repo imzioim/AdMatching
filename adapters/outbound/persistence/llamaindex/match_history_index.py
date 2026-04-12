@@ -38,8 +38,8 @@ class MatchHistoryIndex:
         """Neo4j에서 과거 매칭/프로모션 이력을 불러와 Document로 변환
 
         두 가지 데이터 소스를 병합:
-        - 쿼리 1: Notion 임포트 데이터 (PROMOTED 관계 - 실제 광고 집행 실적, 좋아요/댓글/조회수)
-        - 쿼리 2: Repository 매칭 데이터 (MATCHED_WITH 관계 - 캠페인 계약 정보, 평점)
+        - 쿼리 1: 과거 광고 데이터 (PROMOTED 관계 - 실제 광고 집행 실적, 좋아요/댓글/조회수)
+        - 쿼리 2: 플랫폼 매칭 데이터 (MATCHED_WITH 관계 - 캠페인 계약 정보, 평점)
         """
         driver = GraphDatabase.driver(
             self._neo4j_uri,
@@ -49,7 +49,7 @@ class MatchHistoryIndex:
         documents = []
 
         with driver.session() as session:
-            # [쿼리 1] 과거 프로모션 실적(Notion): 인플루언서가 실제로 진행한 광고와 성과
+            # [쿼리 1] 과거 광고 데이터 (CollectedAdHistory): 인플루언서가 실제로 진행한 광고와 성과
             results = session.run("""
                 MATCH (i:Influencer)-[:PROMOTED]->(ad:Advertisement)
                 MATCH (adv:Advertiser)-[:CREATED_AD]->(ad)
@@ -91,7 +91,7 @@ class MatchHistoryIndex:
                          f"팔로워: {data.get('follower_count', 0)}명, "
                          f"참여율: {data.get('engagement_rate', 0)}.",
                     metadata={
-                        "source": "notion",
+                        "source": "collected_ad_history",
                         "influencer_name": data["influencer_name"],
                         "advertiser_name": data["advertiser_name"],
                         "product_category": data.get("product_category", ""),
@@ -103,7 +103,7 @@ class MatchHistoryIndex:
                 )
                 documents.append(doc)
 
-            # [쿼리 2] 캠페인 매칭 이력(Repository): 매칭 계약 및 평점 데이터
+            # [쿼리 2] 플랫폼 매칭 데이터 (PlatformAdMatch): 매칭 계약 및 평점 데이터
             results = session.run("""
                 MATCH (i:Influencer)-[m:MATCHED_WITH]->(ad:Advertisement)
                 MATCH (adv:Advertiser)-[:CREATED_AD]->(ad)
@@ -139,7 +139,7 @@ class MatchHistoryIndex:
                          f"계약금: {data['contract_amount']}원. "
                          f"매칭 상태: {data['status']}.{rating_text}",
                     metadata={
-                        "source": "repository",
+                        "source": "platform_ad_match",
                         "influencer_name": data["influencer_name"],
                         "advertiser_name": data["advertiser_name"],
                         "rating": data.get("rating", 0),

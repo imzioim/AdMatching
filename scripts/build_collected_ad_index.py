@@ -1,9 +1,9 @@
-"""Notion CSV 데이터를 직접 벡터 인덱스로 빌드하는 스크립트
+"""과거 광고 데이터(CSV)를 직접 벡터 인덱스로 빌드하는 스크립트
 
-Neo4j를 거치지 않고 CSV에서 바로 ChromaDB 벡터 인덱스를 생성합니다.
+Neo4j를 거치지 않고 CSV에서 바로 벡터 인덱스를 생성합니다.
 
 사용법:
-    uv run python scripts/build_notion_index.py
+    uv run python scripts/build_collected_ad_index.py
 """
 
 import sys
@@ -18,10 +18,10 @@ def main():
     container = Container.get_instance()
 
     # 1. 기존 인덱스 초기화 후 재빌드 (데이터 중복 방지)
-    print("Notion CSV 벡터 인덱스 생성 중...")
-    notion_index = container.notion_csv_index()
-    notion_index.reset()
-    notion_index.build_index()
+    print("과거 광고 데이터 벡터 인덱스 생성 중...")
+    collected_ad_index = container.collected_ad_index()
+    collected_ad_index.reset()
+    collected_ad_index.build_index()
 
     # 2. 테스트 검색
     print("\n--- 테스트 검색 ---")
@@ -34,7 +34,7 @@ def main():
 
     for query in test_queries:
         print(f"\n검색: \"{query}\"")
-        result = notion_index.retrieve(query, top_k=3)
+        result = collected_ad_index.retrieve(query, top_k=3)
         print(result)
 
 

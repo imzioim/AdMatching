@@ -6,6 +6,11 @@ from langchain_core.tools import tool
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
 
 
+def _normalize_category(cat: str) -> str:
+    """카테고리 문자열을 소문자로 정규화합니다."""
+    return cat.strip().lower()
+
+
 def create_search_by_category_tool(repo: InfluencerRepositoryPort):
     @tool
     def search_influencers_by_category(categories: str) -> str:
