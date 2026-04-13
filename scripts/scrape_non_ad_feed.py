@@ -45,7 +45,9 @@ _REACTION_PROMPT = """다음은 Instagram 게시글에 달린 댓글들입니다
 
 _OVERALL_PROMPT = """다음은 인스타그램 인플루언서 @{username}의 일반 피드글 {count}개의 분위기 요약입니다.
 
+<vibe_list>
 {vibe_list}
+</vibe_list>
 
 이 인플루언서의 전반적인 피드 성향을 3~5문장으로 분석해주세요.
 - 주로 어떤 콘텐츠를 올리는지

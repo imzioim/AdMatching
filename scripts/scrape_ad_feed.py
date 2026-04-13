@@ -49,7 +49,9 @@ _AD_REACTION_PROMPT = """다음은 Instagram 광고 게시글에 달린 댓글�
 
 _AD_OVERALL_PROMPT = """다음은 인스타그램 인플루언서 @{username}의 광고 피드글 {count}개의 분석 결과입니다.
 
+<ad_list>
 {ad_list}
+</ad_list>
 
 이 인플루언서의 광고 활동 성향을 3~5문장으로 분석해주세요.
 - 주로 어떤 카테고리의 광고를 진행하는지
