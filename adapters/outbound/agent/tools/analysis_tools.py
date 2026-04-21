@@ -33,13 +33,13 @@ def calculate_match_score_raw(
             },
         }
     """
-    # 1. Category score (40%)
+    # 1. Category score (45%)
     inf_cats = {c.lower() for c in influencer.category_names}
     target_cats = set(categories)
     overlap = inf_cats & target_cats
     category_score = (len(overlap) / len(target_cats) * 100) if target_cats else 50.0
 
-    # 2. Follower score (25%)
+    # 2. Follower score (27%)
     followers = influencer.total_followers
     if 50_000 <= followers <= 500_000:
         follower_score = 90.0
@@ -52,13 +52,13 @@ def calculate_match_score_raw(
     else:
         follower_score = 60.0
 
-    # 3. Engagement score (20%)
+    # 3. Engagement score (23%)
     if influencer.engagement_rate:
         engagement_score = min(100.0, influencer.engagement_rate * 2000)
     else:
-        engagement_score = 50.0
+        engagement_score = 20.0
 
-    # 4. Platform score (15%)
+    # 4. Platform score (5%)
     if platforms:
         inf_platforms = {p.lower() for p in influencer.platform_dict.keys()}
         platform_score = len(inf_platforms & set(platforms)) / len(platforms) * 100
@@ -66,10 +66,10 @@ def calculate_match_score_raw(
         platform_score = 70.0
 
     total = (
-        category_score  * 0.40
-        + follower_score   * 0.25
-        + engagement_score * 0.20
-        + platform_score   * 0.15
+        category_score  * 0.45
+        + follower_score   * 0.27
+        + engagement_score * 0.23
+        + platform_score   * 0.05
     )
 
     def _dim_grade(score: float) -> str:
@@ -134,13 +134,13 @@ def create_calculate_match_score_tool(repo: InfluencerRepositoryPort):
         categories = [c.strip().lower() for c in target_categories.split(",") if c.strip()]
         platforms = [p.strip().lower() for p in preferred_platforms.split(",") if p.strip()]
 
-        # 1. Category score (40%)
+        # 1. Category score (45%)
         inf_categories = set(c.lower() for c in influencer.category_names)
         target_cats = set(categories)
         overlap = inf_categories.intersection(target_cats)
         category_score = (len(overlap) / len(target_cats) * 100) if target_cats else 50
 
-        # 2. Follower score (25%)
+        # 2. Follower score (27%)
         followers = influencer.total_followers
         if 50000 <= followers <= 500000:
             follower_score = 90
@@ -153,13 +153,13 @@ def create_calculate_match_score_tool(repo: InfluencerRepositoryPort):
         else:
             follower_score = 60
 
-        # 3. Engagement score (20%)
+        # 3. Engagement score (23%)
         if influencer.engagement_rate:
             engagement_score = min(100, influencer.engagement_rate * 2000)
         else:
-            engagement_score = 50
+            engagement_score = 20
 
-        # 4. Platform score (15%)
+        # 4. Platform score (5%)
         if platforms:
             inf_platforms = set(p.lower() for p in influencer.platform_dict.keys())
             platform_overlap = inf_platforms.intersection(set(platforms))
@@ -169,10 +169,10 @@ def create_calculate_match_score_tool(repo: InfluencerRepositoryPort):
 
         # Weighted total
         total = (
-            category_score  * 0.40
-            + follower_score   * 0.25
-            + engagement_score * 0.20
-            + platform_score   * 0.15
+            category_score  * 0.45
+            + follower_score   * 0.27
+            + engagement_score * 0.23
+            + platform_score   * 0.05
         )
 
         result = {
