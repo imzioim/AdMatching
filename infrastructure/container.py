@@ -1,3 +1,4 @@
+import os
 from typing import Optional
 
 from config.settings import Settings
@@ -177,10 +178,20 @@ class Container:
         else:
             raise ValueError(f"지원하지 않는 LLM 프로바이더: {provider}")
 
+        # Langfuse v4 CallbackHandler는 os.environ만 보므로, settings 값을 명시적으로 주입.
+        # setdefault라 사용자가 직접 export한 값이 있으면 덮어쓰지 않는다.
+        if self.settings.langfuse_enabled:
+            os.environ.setdefault("LANGFUSE_HOST", self.settings.langfuse_host)
+            if self.settings.langfuse_public_key:
+                os.environ.setdefault("LANGFUSE_PUBLIC_KEY", self.settings.langfuse_public_key)
+            if self.settings.langfuse_secret_key:
+                os.environ.setdefault("LANGFUSE_SECRET_KEY", self.settings.langfuse_secret_key)
+
         return AgentService(
             influencer_repo=self.influencer_repository(),
             provider=provider,
             api_key=api_key,
             model=self.settings.llm_model,
             base_url=base_url,
+            langfuse_enabled=self.settings.langfuse_enabled,
         )
