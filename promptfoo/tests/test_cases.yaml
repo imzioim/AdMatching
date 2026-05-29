@@ -1,0 +1,68 @@
+# Auto-generated from evaluation/test_cases.py — DO NOT EDIT BY HAND.
+# Regenerate: uv run python scripts/generate_promptfoo_tests.py
+# Source: 13 cases (TEST_CASES + TEST_SET)
+- description: '#1 이니스프리 유기농 스킨케어'
+  vars:
+    ad_concept: 건강하고 자연스러운 이미지의 뷰티 제품
+    ad_item: 유기농 스킨케어 라인
+    advertiser: 이니스프리
+- description: '#2 bhc 뿌링클 야식'
+  vars:
+    ad_concept: 입맛을 자극하는 야식
+    ad_item: 뿌링클
+    advertiser: bhc
+- description: '#3 삼성전자 노트북'
+  vars:
+    ad_concept: 대학생이나 직장인의 업무 효율을 높여주는 전자기기
+    ad_item: 삼성전자 노트북
+    advertiser: 삼성전자
+- description: '#4 나이키 러닝화 신제품'
+  vars:
+    ad_concept: 달리기를 즐기는 MZ세대를 위한 고성능 러닝화
+    ad_item: 나이키 페가수스 41
+    advertiser: 나이키
+- description: '#5 에어비앤비 국내 여행'
+  vars:
+    ad_concept: 감성적인 국내 여행지에서 색다른 숙박 경험
+    ad_item: 에어비앤비 국내 숙소
+    advertiser: 에어비앤비
+- description: '#6 무신사 패션 시즌 세일'
+  vars:
+    ad_concept: 트렌디한 MZ세대를 위한 온라인 패션 플랫폼 할인 행사
+    ad_item: 무신사 봄 시즌 오프
+    advertiser: 무신사
+- description: '#7 클래스101 온라인 강의'
+  vars:
+    ad_concept: 직장인과 학생이 집에서 배우는 실용적인 온라인 클래스
+    ad_item: 클래스101 프리미엄 구독
+    advertiser: 클래스101
+- description: '#8 올리브영 건강기능식품'
+  vars:
+    ad_concept: 바쁜 현대인의 건강 관리를 도와주는 웰니스 제품
+    ad_item: 올리브영 비타민·영양제 기획전
+    advertiser: 올리브영
+- description: '#9 배달의민족 배민1'
+  vars:
+    ad_concept: 빠르고 편리한 음식 배달 서비스로 집에서 즐기는 맛집
+    ad_item: 배민1 단건 배달
+    advertiser: 우아한형제들
+- description: '#10 LG 스타일러 의류관리기'
+  vars:
+    ad_concept: 바쁜 직장인의 옷 관리를 도와주는 가전제품
+    ad_item: LG 스타일러 신제품
+    advertiser: LG전자
+- description: '#11 다이슨 헤어 드라이어'
+  vars:
+    ad_concept: 프리미엄 헤어케어로 살롱 수준의 홈케어 경험
+    ad_item: 다이슨 에어랩 멀티스타일러
+    advertiser: 다이슨
+- description: '#12 제주항공 국내선 특가'
+  vars:
+    ad_concept: 가성비 있는 항공권으로 가볍게 떠나는 주말 국내 여행
+    ad_item: 제주항공 국내선 특가 항공권
+    advertiser: 제주항공
+- description: '#13 GS25 편의점 도시락'
+  vars:
+    ad_concept: 혼밥족과 직장인을 위한 간편하고 맛있는 편의점 한 끼
+    ad_item: GS25 혜자도시락 신제품
+    advertiser: GS25

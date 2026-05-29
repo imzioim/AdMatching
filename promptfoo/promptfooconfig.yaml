@@ -1,0 +1,35 @@
+# Promptfoo 설정 — Ad Matching Agent 추천 품질 평가
+#
+# 실행 (권장): 프로젝트 루트에서
+#   uv run python promptfoo/run_eval.py
+#
+# 또는 promptfoo 디렉토리에서 직접:
+#   PROMPTFOO_PYTHON=$(which python) JUDGE_PROVIDER_ID=anthropic:messages:claude-haiku-4-5 \
+#     npx -y promptfoo@latest eval
+
+description: "Ad Matching Agent — Recommendation Quality Eval (LLM-as-judge)"
+
+# vars만 사용하므로 prompt 자체는 거의 의미 없음. promptfoo가 prompts 필드를 요구하기 때문에 placeholder.
+prompts:
+  - "광고 컨셉={{ad_concept}} | 아이템={{ad_item}} | 광고주={{advertiser}}"
+
+# Agent 호출 provider — Python script가 AgentService.run_matching을 그대로 호출
+providers:
+  - id: file://providers/agent_provider.py
+    label: ad-matching-agent
+
+# 모든 테스트에 동일하게 적용되는 평가
+defaultTest:
+  assert:
+    - type: llm-rubric
+      value: file://rubrics/recommendation_rubric.txt
+      threshold: 0.7
+  options:
+    # llm-rubric의 judge 모델. run_eval.py가 .env LLM_PROVIDER/LLM_MODEL로부터 자동 주입.
+    # 미설정 시 기본값으로 anthropic claude-haiku-4-5 사용.
+    provider:
+      id: "{{ env.JUDGE_PROVIDER_ID or 'anthropic:messages:claude-haiku-4-5' }}"
+
+tests: file://tests/test_cases.yaml
+
+outputPath: outputs/eval-results.json
