@@ -4,8 +4,6 @@ from config.settings import Settings
 from llama_index.core import Settings as LlamaSettings
 from llama_index.embeddings.ollama import OllamaEmbedding
 from llama_index.llms.ollama import Ollama as OllamaLLM
-from llama_index.embeddings.openai import OpenAIEmbedding
-from llama_index.llms.openai import OpenAI as OpenAILLM
 from llama_index.llms.anthropic import Anthropic as AnthropicLLM
 from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
 from adapters.outbound.persistence.neo4j.neo4j_repository import Neo4jRepository
@@ -41,6 +39,16 @@ class Container:
 
         # LlamaIndex 글로벌 설정: LLM_PROVIDER에 따라 분기
         if self.settings.llm_provider == "openai":
+            # OpenAI 어댑터는 선택적 의존성이라 사용 시점에만 import
+            try:
+                from llama_index.embeddings.openai import OpenAIEmbedding
+                from llama_index.llms.openai import OpenAI as OpenAILLM
+            except ImportError as e:
+                raise ImportError(
+                    "LLM_PROVIDER=openai를 사용하려면 LlamaIndex OpenAI 어댑터가 필요합니다. "
+                    "다음 명령으로 설치하세요: "
+                    "`uv pip install llama-index-embeddings-openai llama-index-llms-openai`"
+                ) from e
             LlamaSettings.embed_model = OpenAIEmbedding(
                 api_key=self.settings.openai_api_key,
             )

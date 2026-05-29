@@ -12,7 +12,7 @@ class Settings(BaseSettings):
 
     # LLM Configuration
     llm_provider: str = "ollama"  # "openai" or "anthropic"
-    llm_model: Optional[str] = "qwen2:7b"
+    llm_model: Optional[str] = "qwen2.5:7b"
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     ollama_base_url: str = "http://localhost:11434"
