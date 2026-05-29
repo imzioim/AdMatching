@@ -1,5 +1,11 @@
+"""Deep Agent 서비스.
+
+`deepagents.create_deep_agent`로 만든 에이전트를 실행하고,
+LangGraph state에서 messages / todos / files를 추출하여 DTO로 반환합니다.
+"""
+
 from dataclasses import dataclass, field
-from typing import List, Optional, Any, Dict
+from typing import Any, Dict, List, Optional
 
 from adapters.outbound.agent.agent_factory import AgentFactory
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
@@ -7,7 +13,7 @@ from application.ports.outbound.influencer_repository_port import InfluencerRepo
 
 @dataclass
 class AgentInput:
-    """에이전트 입력 DTO"""
+    """에이전트 입력 DTO."""
 
     ad_concept: str
     ad_item: str
@@ -16,16 +22,27 @@ class AgentInput:
 
 @dataclass
 class AgentOutput:
-    """에이전트 출력 DTO"""
+    """에이전트 출력 DTO.
+
+    Deep Agent 전환으로 `todos`와 `files` 필드가 추가되었습니다.
+    """
 
     final_answer: str
     intermediate_steps: List[Dict[str, Any]] = field(default_factory=list)
     success: bool = True
     error: Optional[str] = None
+    # Deep Agent state
+    todos: List[Dict[str, str]] = field(default_factory=list)
+    """write_todos 도구로 작성된 작업 목록. 각 항목: {content, status}."""
+    files: Dict[str, str] = field(default_factory=dict)
+    """VFS 산출물. {파일경로: 파일내용} 매핑."""
 
 
 class AgentService:
-    """LangGraph React Agent 서비스"""
+    """Deep Agent 서비스.
+
+    매 실행마다 새 LangGraph state를 생성하므로 VFS는 세션별로 격리됩니다.
+    """
 
     def __init__(
         self,
@@ -34,17 +51,36 @@ class AgentService:
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         base_url: Optional[str] = None,
+        langfuse_enabled: bool = False,
     ):
         self.influencer_repo = influencer_repo
         self.provider = provider
         self.api_key = api_key
         self.model = model
         self.base_url = base_url
+        self.langfuse_enabled = langfuse_enabled
         self._agent = None
+        self._langfuse_handler = None
+
+    @property
+    def langfuse_handler(self):
+        """Langfuse CallbackHandler 싱글턴.
+
+        ``langfuse_enabled=True``일 때만 임포트/생성한다. v4 CallbackHandler는
+        ``LANGFUSE_PUBLIC_KEY``/``LANGFUSE_SECRET_KEY``/``LANGFUSE_HOST``를 ``os.environ``
+        에서만 읽으므로, Container에서 setdefault로 미리 주입해 두어야 한다.
+        """
+        if not self.langfuse_enabled:
+            return None
+        if self._langfuse_handler is None:
+            from langfuse.langchain import CallbackHandler  # 지연 임포트
+
+            self._langfuse_handler = CallbackHandler()
+        return self._langfuse_handler
 
     @property
     def agent(self):
-        # ad_post_repo를 전달하지 않으므로 광고 이력 도구(get_ad_history, get_ad_brand_summary)는 비활성화됨
+        # ad_post_repo는 주입하지 않음 → 광고 이력 도구 비활성화
         if self._agent is None:
             self._agent = AgentFactory.create_agent(
                 provider=self.provider,
@@ -54,76 +90,63 @@ class AgentService:
                 base_url=self.base_url,
             )
         return self._agent
+
     def run_matching(self, agent_input: AgentInput) -> AgentOutput:
-        """에이전트 매칭 실행"""
+        """에이전트 매칭 실행."""
         input_text = self._format_input(agent_input)
+
+        # Deep Agent 패턴: 메인 + sub-agent 모두 동일 RunnableConfig를 상속받음.
+        # 단일 callback 주입으로 sub-agent의 LLM/도구 호출까지 langfuse 단일 trace의 child span으로 집계됨.
+        invoke_config: Dict[str, Any] = {"recursion_limit": 100}
+        if (handler := self.langfuse_handler) is not None:
+            invoke_config["callbacks"] = [handler]
 
         try:
             result = self.agent.invoke(
-                {"messages": [("user", input_text)]}
+                {"messages": [("user", input_text)]},
+                config=invoke_config,
             )
 
-            # LangGraph 결과에서 메시지 추출
             messages = result.get("messages", [])
+            todos = result.get("todos", []) or []
+            raw_files = result.get("files", {}) or {}
 
-            # 중간 단계 (tool calls) 추출
-            steps = []
+            # FileData TypedDict → plain str 변환
+            files: Dict[str, str] = {}
+            for path, data in raw_files.items():
+                if isinstance(data, dict):
+                    files[path] = data.get("content", "")
+                else:
+                    files[path] = str(data)
+
+            # 메인 agent의 tool_calls + sub-agent 호출(task)을 단일 흐름으로 정리
+            cleaned_steps = self._extract_steps(messages)
+
+            # 마지막 일반 AI 메시지를 최종 답변으로 사용
             final_answer = ""
-
-            for msg in messages:
-                # ToolMessage: tool call 결과
-                if hasattr(msg, "type") and msg.type == "tool":
-                    steps.append({
-                        "tool": msg.name,
-                        "tool_input": {},
-                        "observation": str(msg.content)[:500],
-                    })
-                # AIMessage with tool_calls: tool 호출 요청
-                elif hasattr(msg, "tool_calls") and msg.tool_calls:
-                    for tc in msg.tool_calls:
-                        # tool_input을 steps에 추가 (다음 ToolMessage와 매칭)
-                        if steps and steps[-1]["tool"] == tc.get("name", ""):
-                            steps[-1]["tool_input"] = tc.get("args", {})
-                        else:
-                            steps.append({
-                                "tool": tc.get("name", "unknown"),
-                                "tool_input": tc.get("args", {}),
-                                "observation": "",
-                            })
-
-            # 마지막 AI 메시지가 최종 답변
             for msg in reversed(messages):
-                if hasattr(msg, "type") and msg.type == "ai" and msg.content and not getattr(msg, "tool_calls", None):
-                    final_answer = msg.content
+                if (
+                    getattr(msg, "type", None) == "ai"
+                    and msg.content
+                    and not getattr(msg, "tool_calls", None)
+                ):
+                    final_answer = msg.content if isinstance(msg.content, str) else str(msg.content)
                     break
 
-            # steps를 tool_input 기준으로 재구성
-            cleaned_steps = []
-            i = 0
-            while i < len(messages):
-                msg = messages[i]
-                if hasattr(msg, "tool_calls") and msg.tool_calls:
-                    for tc in msg.tool_calls:
-                        tool_name = tc.get("name", "unknown")
-                        tool_input = tc.get("args", {})
-                        # 다음 메시지에서 해당 tool의 결과 찾기
-                        observation = ""
-                        for j in range(i + 1, len(messages)):
-                            next_msg = messages[j]
-                            if hasattr(next_msg, "type") and next_msg.type == "tool" and next_msg.name == tool_name:
-                                observation = str(next_msg.content)[:500]
-                                break
-                        cleaned_steps.append({
-                            "tool": tool_name,
-                            "tool_input": tool_input,
-                            "observation": observation,
-                        })
-                i += 1
+            # 최종 답변이 비어 있고 /recommendation.md가 있으면 그것을 답변으로 사용
+            if not final_answer and "/recommendation.md" in files:
+                final_answer = files["/recommendation.md"]
 
             return AgentOutput(
                 final_answer=final_answer,
                 intermediate_steps=cleaned_steps,
                 success=True,
+                todos=[
+                    {"content": t.get("content", ""), "status": t.get("status", "")}
+                    for t in todos
+                    if isinstance(t, dict)
+                ],
+                files=files,
             )
         except Exception as e:
             return AgentOutput(
@@ -133,13 +156,48 @@ class AgentService:
                 error=str(e),
             )
 
+    @staticmethod
+    def _extract_steps(messages: List[Any]) -> List[Dict[str, Any]]:
+        """메시지 스트림에서 tool_call → tool_result 쌍을 추출."""
+        steps: List[Dict[str, Any]] = []
+        for i, msg in enumerate(messages):
+            tool_calls = getattr(msg, "tool_calls", None)
+            if not tool_calls:
+                continue
+            for tc in tool_calls:
+                tool_name = tc.get("name", "unknown")
+                tool_input = tc.get("args", {})
+                # 해당 tool_call_id의 결과 찾기
+                observation = ""
+                tc_id = tc.get("id")
+                for j in range(i + 1, len(messages)):
+                    next_msg = messages[j]
+                    if getattr(next_msg, "type", None) == "tool" and (
+                        getattr(next_msg, "tool_call_id", None) == tc_id
+                        or getattr(next_msg, "name", None) == tool_name
+                    ):
+                        content = next_msg.content
+                        observation = (content if isinstance(content, str) else str(content))[:500]
+                        break
+                steps.append(
+                    {
+                        "tool": tool_name,
+                        "tool_input": tool_input,
+                        "observation": observation,
+                    }
+                )
+        return steps
+
     def _format_input(self, agent_input: AgentInput) -> str:
-        """에이전트 입력 포맷팅"""
+        """에이전트 입력 포맷팅."""
         return f"""다음 광고에 적합한 인플루언서를 찾아 추천해주세요.
 
 광고 컨셉: {agent_input.ad_concept}
 광고 아이템: {agent_input.ad_item}
 광고주: {agent_input.advertiser}
 
-데이터베이스에서 적합한 인플루언서를 검색하고, 매칭 점수를 계산하여 상위 5명을 추천해주세요.
-각 추천에 대해 구체적인 추천 이유를 포함해주세요."""
+지시:
+1. write_todos로 작업 계획을 먼저 수립하세요.
+2. search-agent → detail-agent → scoring-agent 순서로 task 도구를 사용해 위임하세요.
+3. 최종 추천서는 write_file("/recommendation.md", ...)으로 저장한 뒤 사용자에게 한국어 마크다운으로 반환하세요.
+4. 상위 5명을 각각의 추천 이유와 함께 제시하세요."""

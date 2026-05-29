@@ -126,22 +126,32 @@ def main():
 
             if result.success:
                 # 중간 단계 표시
+                tool_labels = {
+                    "search_influencers_by_category": "📂 카테고리 검색",
+                    "search_influencers_by_platform": "📱 플랫폼 검색",
+                    "search_influencers_by_followers": "👥 팔로워 범위 검색",
+                    "get_influencer_details": "🔍 상세 조회",
+                    "calculate_match_score": "📊 매칭 점수 계산",
+                    "write_todos": "📋 작업 계획 수립",
+                    "task": "🤝 Sub-agent 위임",
+                    "write_file": "📝 산출물 저장",
+                    "read_file": "📖 산출물 조회",
+                    "edit_file": "✏️ 산출물 수정",
+                    "ls": "📁 VFS 목록",
+                }
                 for i, step in enumerate(result.intermediate_steps, 1):
                     tool_name = step["tool"]
                     tool_input = step["tool_input"]
 
-                    # 도구 이름 한글화
-                    tool_labels = {
-                        "search_influencers_by_category": "📂 카테고리 검색",
-                        "search_influencers_by_platform": "📱 플랫폼 검색",
-                        "search_influencers_by_followers": "👥 팔로워 범위 검색",
-                        "get_influencer_details": "🔍 상세 조회",
-                        "calculate_match_score": "📊 매칭 점수 계산",
-                    }
                     label = tool_labels.get(tool_name, f"🔧 {tool_name}")
+                    # task 도구의 경우 위임받는 sub-agent 이름을 함께 표시
+                    if tool_name == "task" and isinstance(tool_input, dict):
+                        subagent = tool_input.get("subagent_type") or tool_input.get("agent_name") or ""
+                        if subagent:
+                            label = f"{label} → {subagent}"
                     st.write(f"**Step {i}**: {label}")
 
-                    with st.expander(f"입력 파라미터 보기", expanded=False):
+                    with st.expander("입력 파라미터 보기", expanded=False):
                         st.json(tool_input)
 
                 status.update(label="✅ 분석 완료!", state="complete")
@@ -149,6 +159,31 @@ def main():
                 status.update(label="❌ 분석 실패", state="error")
                 st.error(f"에이전트 실행 중 오류가 발생했습니다: {result.error}")
                 return
+
+        # --- 작업 계획 (Planning) ---
+        if result.todos:
+            st.markdown("---")
+            st.subheader("📋 작업 계획")
+            status_icon = {"completed": "✅", "in_progress": "🔄", "pending": "⏳"}
+            for i, todo in enumerate(result.todos, 1):
+                icon = status_icon.get(todo.get("status", ""), "•")
+                st.write(f"{icon} **{i}.** {todo.get('content', '')}")
+
+        # --- VFS 산출물 ---
+        if result.files:
+            st.markdown("---")
+            st.subheader("📁 산출물 (Virtual File System)")
+            file_paths = sorted(result.files.keys())
+            selected = st.selectbox(
+                "조회할 파일 선택",
+                file_paths,
+                index=file_paths.index("/recommendation.md") if "/recommendation.md" in file_paths else 0,
+            )
+            content = result.files.get(selected, "")
+            language = "markdown" if selected.endswith(".md") else (
+                "json" if selected.endswith(".json") else "text"
+            )
+            st.code(content, language=language)
 
         # --- 결과 표시 ---
         st.markdown("---")
