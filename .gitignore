@@ -212,6 +212,7 @@ __marimo__/
 .idea/
 nul
 .claude/
+.omc/
 
 # Instagram scraping output
 data/feed_analysis/

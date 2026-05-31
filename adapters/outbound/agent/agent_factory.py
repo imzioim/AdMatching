@@ -30,6 +30,7 @@ from adapters.outbound.agent.prompts.subagent_prompts import (
     DETAIL_SUBAGENT_PROMPT,
     SCORING_SUBAGENT_PROMPT,
 )
+from adapters.outbound.agent.middleware.progress_middleware import ProgressEmitterMiddleware
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
 from adapters.outbound.persistence.neo4j.ad_post_repository import AdPostRepository
 
@@ -121,6 +122,7 @@ class AgentFactory:
                 ),
                 "system_prompt": SEARCH_SUBAGENT_PROMPT,
                 "tools": [search_by_category, search_by_platform, search_by_followers],
+                "middleware": [ProgressEmitterMiddleware("search-agent")],
             },
             {
                 "name": "detail-agent",
@@ -130,6 +132,7 @@ class AgentFactory:
                 ),
                 "system_prompt": DETAIL_SUBAGENT_PROMPT,
                 "tools": [get_details],
+                "middleware": [ProgressEmitterMiddleware("detail-agent")],
             },
             {
                 "name": "scoring-agent",
@@ -140,6 +143,7 @@ class AgentFactory:
                 ),
                 "system_prompt": SCORING_SUBAGENT_PROMPT,
                 "tools": [calc_score],
+                "middleware": [ProgressEmitterMiddleware("scoring-agent")],
             },
         ]
 
@@ -149,6 +153,7 @@ class AgentFactory:
             tools=all_tools,
             system_prompt=AGENT_SYSTEM_PROMPT,
             subagents=subagents,
+            middleware=[ProgressEmitterMiddleware("main")],
         )
 
         return agent

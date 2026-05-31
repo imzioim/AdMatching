@@ -5,7 +5,7 @@ LangGraph state에서 messages / todos / files를 추출하여 DTO로 반환합�
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from adapters.outbound.agent.agent_factory import AgentFactory
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
@@ -91,63 +91,71 @@ class AgentService:
             )
         return self._agent
 
-    def run_matching(self, agent_input: AgentInput) -> AgentOutput:
-        """에이전트 매칭 실행."""
-        input_text = self._format_input(agent_input)
+    def _build_invoke_config(self) -> Dict[str, Any]:
+        """invoke/stream 공용 RunnableConfig.
 
-        # Deep Agent 패턴: 메인 + sub-agent 모두 동일 RunnableConfig를 상속받음.
-        # 단일 callback 주입으로 sub-agent의 LLM/도구 호출까지 langfuse 단일 trace의 child span으로 집계됨.
-        invoke_config: Dict[str, Any] = {"recursion_limit": 100}
+        Deep Agent 패턴: 메인 + sub-agent 모두 동일 RunnableConfig를 상속받음.
+        단일 callback 주입으로 sub-agent의 LLM/도구 호출까지 langfuse 단일 trace의
+        child span으로 집계됨.
+        """
+        config: Dict[str, Any] = {"recursion_limit": 100}
         if (handler := self.langfuse_handler) is not None:
-            invoke_config["callbacks"] = [handler]
+            config["callbacks"] = [handler]
+        return config
 
+    def _build_output(self, state: Dict[str, Any]) -> AgentOutput:
+        """LangGraph 최종 state에서 AgentOutput을 구성."""
+        messages = state.get("messages", []) or []
+        todos = state.get("todos", []) or []
+        raw_files = state.get("files", {}) or {}
+
+        # FileData TypedDict → plain str 변환
+        files: Dict[str, str] = {}
+        for path, data in raw_files.items():
+            if isinstance(data, dict):
+                files[path] = data.get("content", "")
+            else:
+                files[path] = str(data)
+
+        # 메인 agent의 tool_calls + sub-agent 호출(task)을 단일 흐름으로 정리
+        cleaned_steps = self._extract_steps(messages)
+
+        # 마지막 일반 AI 메시지를 최종 답변으로 사용
+        final_answer = ""
+        for msg in reversed(messages):
+            if (
+                getattr(msg, "type", None) == "ai"
+                and msg.content
+                and not getattr(msg, "tool_calls", None)
+            ):
+                final_answer = msg.content if isinstance(msg.content, str) else str(msg.content)
+                break
+
+        # 최종 답변이 비어 있고 /recommendation.md가 있으면 그것을 답변으로 사용
+        if not final_answer and "/recommendation.md" in files:
+            final_answer = files["/recommendation.md"]
+
+        return AgentOutput(
+            final_answer=final_answer,
+            intermediate_steps=cleaned_steps,
+            success=True,
+            todos=[
+                {"content": t.get("content", ""), "status": t.get("status", "")}
+                for t in todos
+                if isinstance(t, dict)
+            ],
+            files=files,
+        )
+
+    def run_matching(self, agent_input: AgentInput) -> AgentOutput:
+        """에이전트 매칭 실행 (동기 batch)."""
+        input_text = self._format_input(agent_input)
         try:
             result = self.agent.invoke(
                 {"messages": [("user", input_text)]},
-                config=invoke_config,
+                config=self._build_invoke_config(),
             )
-
-            messages = result.get("messages", [])
-            todos = result.get("todos", []) or []
-            raw_files = result.get("files", {}) or {}
-
-            # FileData TypedDict → plain str 변환
-            files: Dict[str, str] = {}
-            for path, data in raw_files.items():
-                if isinstance(data, dict):
-                    files[path] = data.get("content", "")
-                else:
-                    files[path] = str(data)
-
-            # 메인 agent의 tool_calls + sub-agent 호출(task)을 단일 흐름으로 정리
-            cleaned_steps = self._extract_steps(messages)
-
-            # 마지막 일반 AI 메시지를 최종 답변으로 사용
-            final_answer = ""
-            for msg in reversed(messages):
-                if (
-                    getattr(msg, "type", None) == "ai"
-                    and msg.content
-                    and not getattr(msg, "tool_calls", None)
-                ):
-                    final_answer = msg.content if isinstance(msg.content, str) else str(msg.content)
-                    break
-
-            # 최종 답변이 비어 있고 /recommendation.md가 있으면 그것을 답변으로 사용
-            if not final_answer and "/recommendation.md" in files:
-                final_answer = files["/recommendation.md"]
-
-            return AgentOutput(
-                final_answer=final_answer,
-                intermediate_steps=cleaned_steps,
-                success=True,
-                todos=[
-                    {"content": t.get("content", ""), "status": t.get("status", "")}
-                    for t in todos
-                    if isinstance(t, dict)
-                ],
-                files=files,
-            )
+            return self._build_output(result)
         except Exception as e:
             return AgentOutput(
                 final_answer="",
@@ -155,6 +163,44 @@ class AgentService:
                 success=False,
                 error=str(e),
             )
+
+    def run_matching_stream(self, agent_input: AgentInput) -> Iterator[Dict[str, Any]]:
+        """에이전트 매칭 실행 (실시간 스트리밍).
+
+        ProgressEmitterMiddleware가 ``stream_mode="custom"``으로 방출한 tool 호출/todo
+        이벤트를 그대로 전달하고, 종료 시 최종 ``AgentOutput``을 ``final`` 이벤트로 yield한다.
+
+        Args:
+            agent_input: 광고 정보 입력 DTO.
+
+        Yields:
+            진행 이벤트 dict. ``type``별 형태:
+              - ``tool_call``  : {type, agent, tool, id, args}
+              - ``tool_result``: {type, agent, id, observation}
+              - ``todos``      : {type, todos: [{content, status}, ...]}
+              - ``final``      : {type, output: AgentOutput}
+              - ``error``      : {type, error: str}
+        """
+        input_text = self._format_input(agent_input)
+        last_state: Dict[str, Any] = {}
+        try:
+            # subgraphs=True: sub-agent(task 서브그래프)가 방출한 custom 이벤트는
+            # 루트 스트림으로 자동 전파되지 않으므로 반드시 필요. 각 항목은
+            # (namespace, mode, chunk) 3-튜플이며, 루트 state는 namespace == () 에서만 잡는다.
+            for namespace, mode, chunk in self.agent.stream(
+                {"messages": [("user", input_text)]},
+                config=self._build_invoke_config(),
+                stream_mode=["custom", "values"],
+                subgraphs=True,
+            ):
+                if mode == "custom":
+                    yield chunk
+                elif mode == "values" and not namespace:
+                    last_state = chunk
+
+            yield {"type": "final", "output": self._build_output(last_state)}
+        except Exception as e:
+            yield {"type": "error", "error": str(e)}
 
     @staticmethod
     def _extract_steps(messages: List[Any]) -> List[Dict[str, Any]]:
