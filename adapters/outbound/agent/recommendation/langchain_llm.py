@@ -33,8 +33,12 @@ class LangChainLLMAnalysisClient(LLMAnalysisClient):
 
     def _invoke_json(self, prompt: str) -> dict:
         last_err: Exception | None = None
-        for _ in range(self._retries + 1):
-            resp = self._llm.invoke(prompt)
+        for attempt in range(self._retries + 1):
+            # 재시도부터는 더 엄격한 지시를 덧붙여 '다른 방법으로' 한 번 더 시도한다.
+            p = prompt if attempt == 0 else (
+                prompt + "\n\n중요: 코드펜스/설명 없이 유효한 JSON 객체 하나만 출력해."
+            )
+            resp = self._llm.invoke(p)
             content = getattr(resp, "content", resp)
             try:
                 return _parse_json(content if isinstance(content, str) else str(content))

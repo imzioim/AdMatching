@@ -23,6 +23,10 @@ from adapters.outbound.agent.recommendation.scoring import (
     detect_warnings,
     estimate_cost,
     infer_target_category,
+    neutral_creative_analysis,
+    neutral_legal_risk,
+    neutral_reputation_raw,
+    neutral_tone_analysis,
 )
 from adapters.outbound.agent.recommendation.state import (
     AgentState,
@@ -37,6 +41,19 @@ WARNING_UNIT = 0.05  # Warning 1개당 감점
 WARNING_MAX_DEDUCTION = 0.30  # Warning 감점 상한
 # 300만원 미만 = 단일 추천(top 3), 그 외 = 예산 그룹별 추천(9명)
 _SMALL_BUDGETS = {"10만원 미만", "10만~50만원", "50만~100만원", "100만~300만원"}
+
+
+def target_recommendation_count(budget: str) -> int:
+    """최종 추천 목표 인원: 300만원 미만=3, 그 외=9."""
+    return 3 if budget in _SMALL_BUDGETS else 9
+
+
+def _safe(fn, fallback):
+    """LLM/검색 호출 실패 시 fallback 반환 (Phase 5: 일시적 실패에 후보 유지)."""
+    try:
+        return fn()
+    except Exception:
+        return fallback
 
 
 # ============================================================
@@ -198,8 +215,8 @@ def step5_node(state: AgentState, repo: RecommendationRepositoryPort, llm: LLMAn
     removed: list[dict] = []
     for c in cands:
         p = profiles[c["influencer_id"]]
-        tone = llm.analyze_tone(p, campaign)
-        creative = llm.analyze_creative(p, campaign)
+        tone = _safe(lambda: llm.analyze_tone(p, campaign), neutral_tone_analysis())
+        creative = _safe(lambda: llm.analyze_creative(p, campaign), neutral_creative_analysis())
         brand_fit = aggregate_brand_fit(tone, creative)
         c5 = {**c, "tone_analysis": tone, "creative_analysis": creative, "brand_fit": brand_fit}
         if brand_fit["passed"]:
@@ -231,7 +248,11 @@ def step6_node(
     for c in cands:
         p = profiles[c["influencer_id"]]
 
-        rep = llm.analyze_reputation(p.screen_name, search.reputation_search(p.screen_name))
+        rep_results = _safe(lambda: search.reputation_search(p.screen_name), [])
+        rep = _safe(lambda: llm.analyze_reputation(p.screen_name, rep_results), None)
+        rep_failed = rep is None
+        if rep_failed:
+            rep = neutral_reputation_raw()
         reputation_risk = {
             "search_conducted_at": today,
             "new_issue_found": rep["new_issue_found"],
@@ -240,9 +261,10 @@ def step6_node(
             "reputation_risk_score": rep["reputation_risk_score"],
             "reasoning": rep["reasoning"],
             "db_flag_updated": False,
-            "operator_review_required": rep["issue_severity"] == "critical",
+            "operator_review_required": rep["issue_severity"] == "critical" or rep_failed,
         }
-        legal_risk = llm.analyze_legal(p, campaign, search.legal_search(p.screen_name, campaign["product"]))
+        legal_results = _safe(lambda: search.legal_search(p.screen_name, campaign["product"]), [])
+        legal_risk = _safe(lambda: llm.analyze_legal(p, campaign, legal_results), neutral_legal_risk())
         brand_safety = aggregate_brand_safety(reputation_risk, legal_risk)
 
         c6 = {**c, "reputation_risk": reputation_risk, "legal_risk": legal_risk, "brand_safety": brand_safety}
@@ -338,8 +360,18 @@ def step7_node(state: AgentState, repo: RecommendationRepositoryPort) -> dict:
             selected.add(c["influencer_id"])
     else:
         groups, id_to_group = _assign_budget_groups(enriched, profiles)
+        chosen = {g: list(groups[g][:3]) for g in ("low", "medium", "high")}
+        picked = {item[0]["influencer_id"] for g in chosen for item in chosen[g]}
+        # 그룹이 3명 미만이면 남은 통과 후보(다음 순위)로 순서대로 보충
+        leftover = sorted(
+            (it for it in enriched if it[0]["influencer_id"] not in picked),
+            key=lambda x: (x[1], x[0]["step2_score"]), reverse=True,
+        )
         for g in ("low", "medium", "high"):
-            for rank, (c, final, wc, wd) in enumerate(groups[g][:3], 1):
+            while len(chosen[g]) < 3 and leftover:
+                chosen[g].append(leftover.pop(0))
+        for g in ("low", "medium", "high"):
+            for rank, (c, final, wc, wd) in enumerate(chosen[g], 1):
                 recs.append(_to_recommendation(c, final, wc, wd, rank, g))
                 selected.add(c["influencer_id"])
 

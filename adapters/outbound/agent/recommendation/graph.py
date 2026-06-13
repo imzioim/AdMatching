@@ -16,6 +16,7 @@ from adapters.outbound.agent.recommendation.nodes import (
     step5_node,
     step6_node,
     step7_node,
+    target_recommendation_count,
 )
 from adapters.outbound.agent.recommendation.repository import RecommendationRepositoryPort
 from adapters.outbound.agent.recommendation.state import (
@@ -57,12 +58,13 @@ def _build_result(final_state: dict) -> RecommendationResult:
         for step in ("step3", "step5", "step6")
     )
 
-    if recs:
+    target = target_recommendation_count(final_state["session"]["input"]["budget"])
+    if len(recs) >= target:
         status = "success"
-    elif not step2["candidates"]:
-        status = "no_candidates"
+    elif recs or step2["candidates"]:
+        status = "insufficient_results"  # 후보는 있었으나 목표 인원 미달
     else:
-        status = "insufficient_results"
+        status = "no_candidates"
 
     return {
         "status": status,

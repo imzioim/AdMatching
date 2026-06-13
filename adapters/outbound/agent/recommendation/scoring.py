@@ -474,3 +474,57 @@ def aggregate_brand_safety(reputation_risk: dict, legal_risk: dict) -> dict:
         "warning": warning, "operator_review_required": operator_review,
         "summary": f"평판 리스크 {rrs}, 법규 리스크 {lrs} → 종합 {score} ({judgment}).",
     }
+
+
+# ============================================================
+# Step 5·6 LLM 실패 시 중립 fallback (Phase 5)
+# 점수 0.5 → 브랜드 핏 '보통'/세이프티 '주의'로 통과 유지 + low_confidence 표시.
+# 즉시 제거가 아니라 '검토 필요'로 남겨 일시적 실패에 좋은 후보를 잃지 않는다.
+# ============================================================
+def neutral_tone_analysis() -> dict:
+    return {
+        "caption_style": "분석 실패(중립값)",
+        "main_hashtag_categories": [],
+        "content_distribution": {"daily_life": 0.0, "review": 0.0, "information": 0.0, "emotional": 0.0},
+        "self_positioning": "분석 실패(중립값)",
+        "tone_match_score": 0.5,
+        "tone_match_reasoning": "LLM 분석 실패로 중립값 적용",
+        "low_confidence": True,
+    }
+
+
+def neutral_creative_analysis() -> dict:
+    return {
+        "ad_expression_style": "혼합형",
+        "ad_caption_tone": "혼합형",
+        "engagement_method": "혼합",
+        "creative_fit_score": 0.5,
+        "creative_fit_reasoning": "LLM 분석 실패로 중립값 적용",
+        "data_insufficient": True,
+        "low_confidence": True,
+    }
+
+
+def neutral_reputation_raw() -> dict:
+    """analyze_reputation 실패 시 fallback (노드가 search_conducted_at 등 보강)."""
+    return {
+        "new_issue_found": False,
+        "issue_severity": None,
+        "issue_summary": None,
+        "reputation_risk_score": 0.5,
+        "reasoning": "LLM 분석 실패로 중립값 적용",
+    }
+
+
+def neutral_legal_risk() -> dict:
+    return {
+        "sensitive_category": False,
+        "sensitive_category_reason": None,
+        "ad_disclosure_compliant": True,
+        "ad_disclosure_note": None,
+        "exaggeration_history": False,
+        "exaggeration_note": None,
+        "legal_risk_score": 0.5,
+        "reasoning": "LLM 분석 실패로 중립값 적용",
+        "legal_note": None,
+    }
