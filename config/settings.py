@@ -12,7 +12,7 @@ class Settings(BaseSettings):
 
     # LLM Configuration
     llm_provider: str = "ollama"  # "openai" or "anthropic"
-    llm_model: Optional[str] = "qwen2:7b"
+    llm_model: Optional[str] = "qwen2.5:7b"
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
     ollama_base_url: str = "http://localhost:11434"
@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     # Application
     app_name: str = "인플루언서 매칭 플랫폼"
     debug: bool = False
+
+    # Langfuse (observability — 선택)
+    # 활성화하면 agent.invoke() 호출이 자동으로 Langfuse 대시보드에 trace로 기록됨.
+    langfuse_enabled: bool = False
+    langfuse_host: str = "http://localhost:3000"
+    langfuse_public_key: Optional[str] = None
+    langfuse_secret_key: Optional[str] = None
 
     model_config = {
         "env_file": ".env",

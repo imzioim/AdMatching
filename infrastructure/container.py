@@ -1,11 +1,10 @@
+import os
 from typing import Optional
 
 from config.settings import Settings
 from llama_index.core import Settings as LlamaSettings
 from llama_index.embeddings.ollama import OllamaEmbedding
 from llama_index.llms.ollama import Ollama as OllamaLLM
-from llama_index.embeddings.openai import OpenAIEmbedding
-from llama_index.llms.openai import OpenAI as OpenAILLM
 from llama_index.llms.anthropic import Anthropic as AnthropicLLM
 from adapters.outbound.persistence.neo4j.database import Neo4jDatabase
 from adapters.outbound.persistence.neo4j.neo4j_repository import Neo4jRepository
@@ -41,6 +40,16 @@ class Container:
 
         # LlamaIndex 글로벌 설정: LLM_PROVIDER에 따라 분기
         if self.settings.llm_provider == "openai":
+            # OpenAI 어댑터는 선택적 의존성이라 사용 시점에만 import
+            try:
+                from llama_index.embeddings.openai import OpenAIEmbedding
+                from llama_index.llms.openai import OpenAI as OpenAILLM
+            except ImportError as e:
+                raise ImportError(
+                    "LLM_PROVIDER=openai를 사용하려면 LlamaIndex OpenAI 어댑터가 필요합니다. "
+                    "다음 명령으로 설치하세요: "
+                    "`uv pip install llama-index-embeddings-openai llama-index-llms-openai`"
+                ) from e
             LlamaSettings.embed_model = OpenAIEmbedding(
                 api_key=self.settings.openai_api_key,
             )
@@ -169,10 +178,20 @@ class Container:
         else:
             raise ValueError(f"지원하지 않는 LLM 프로바이더: {provider}")
 
+        # Langfuse v4 CallbackHandler는 os.environ만 보므로, settings 값을 명시적으로 주입.
+        # setdefault라 사용자가 직접 export한 값이 있으면 덮어쓰지 않는다.
+        if self.settings.langfuse_enabled:
+            os.environ.setdefault("LANGFUSE_HOST", self.settings.langfuse_host)
+            if self.settings.langfuse_public_key:
+                os.environ.setdefault("LANGFUSE_PUBLIC_KEY", self.settings.langfuse_public_key)
+            if self.settings.langfuse_secret_key:
+                os.environ.setdefault("LANGFUSE_SECRET_KEY", self.settings.langfuse_secret_key)
+
         return AgentService(
             influencer_repo=self.influencer_repository(),
             provider=provider,
             api_key=api_key,
             model=self.settings.llm_model,
             base_url=base_url,
+            langfuse_enabled=self.settings.langfuse_enabled,
         )

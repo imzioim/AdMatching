@@ -1,64 +1,200 @@
 # AdMatching
 
-AI 기반 인플루언서-광고주 매칭 플랫폼
+AI Agent 기반 인플루언서-광고주 매칭 플랫폼.
 
-LLM(OpenAI/Anthropic)을 활용하여 인플루언서와 광고주를 지능적으로 매칭하는 플랫폼입니다.
+광고 컨셉/아이템/광고주를 입력하면 LangGraph + DeepAgents 기반 에이전트가 Neo4j 그래프 DB와 5개 도구를 활용해 최적 인플루언서를 검색·추천합니다. Streamlit UI + Langfuse 관측 + Promptfoo 자동 평가까지 로컬에서 한 번에 돌릴 수 있습니다.
 
 ## 기술 스택
 
-- **Backend**: Python, SQLAlchemy
+- **Agent**: LangGraph + DeepAgents (tool calling)
+- **LLM**: Ollama(기본) / OpenAI / Anthropic — `LLM_PROVIDER`로 스위치
+- **DB**: Neo4j (인플루언서 그래프) + SQLite (보조)
 - **Frontend**: Streamlit
-- **LLM**: OpenAI / Anthropic
-- **Database**: SQLite
+- **Observability**: Langfuse v3 self-hosted (docker-compose)
+- **Eval**: Promptfoo + LLM-as-judge rubric
+- **Package**: `uv`
 
-## 설치 및 실행
+## 빠른 시작
 
 ```bash
-# 의존성 설치
-pip install -r requirements.txt
+# 1) 의존성 설치
+uv pip install -r requirements.txt
 
-# 환경변수 설정
+# 2) 환경변수 설정
 cp .env.example .env
-# .env 파일에서 API 키 설정
+# .env 파일에서 LLM_PROVIDER / NEO4J_* 등을 채워주세요
 
-# 샘플 데이터 생성
-python scripts/seed_data.py
+# 3) (선택) Neo4j 인덱스 시드
+uv run python scripts/build_kg_index.py
 
-# 애플리케이션 실행
-python main.py
+# 4) 앱 실행 — 둘 중 하나
+uv run python main.py
+# 또는 명시적으로
+uv run streamlit run adapters/inbound/streamlit/app.py
 ```
+
+브라우저에서 <http://localhost:8501> 접속 → 광고 컨셉/아이템/광고주 입력 → Agent가 추천 결과 반환.
+
+## 전체 로컬 스택 실행
+
+웹 UI + Langfuse 관측 + 평가까지 모두 띄우는 권장 순서:
+
+```bash
+# (1) Langfuse 관측 스택 (백그라운드)
+docker compose -f langfuse/docker-compose.yml up -d
+# UI: http://localhost:3000  (dev@local.dev / localdev123)
+
+# (2) Ollama 사용 시 — Ollama 데몬 & 모델 확인
+ollama serve &                # 이미 떠 있으면 생략
+ollama pull qwen2.5:7b        # .env의 LLM_MODEL과 정확히 일치해야 함
+ollama list
+
+# (3) 웹 앱
+uv run python main.py
+#   ↳ Streamlit이 http://localhost:8501 으로 열림
+#   ↳ .env에 LANGFUSE_ENABLED=true 면 모든 LLM/tool 호출이 Langfuse로 자동 전송
+
+# (4) 별도 터미널에서 Promptfoo 평가 (선택)
+uv run python promptfoo/run_eval.py
+cd promptfoo && npx promptfoo@latest view   # 결과 UI: http://localhost:15500
+```
+
+## Langfuse — Observability
+
+LangGraph 에이전트의 모든 LLM 호출 / tool 호출 / 토큰 사용량 / 에러 stack trace를 자동 트레이싱합니다.
+
+```bash
+# 기동
+docker compose -f langfuse/docker-compose.yml up -d
+
+# 상태/로그/종료
+docker compose -f langfuse/docker-compose.yml ps
+docker compose -f langfuse/docker-compose.yml logs -f langfuse-web
+docker compose -f langfuse/docker-compose.yml down       # 볼륨 보존
+docker compose -f langfuse/docker-compose.yml down -v    # 데이터 완전 삭제
+```
+
+`.env`에 다음 4개를 추가하면 에이전트가 자동으로 트레이스를 전송합니다 (`docker-compose.yml`이 첫 부팅에 시드한 키와 동일).
+
+```env
+LANGFUSE_ENABLED=true
+LANGFUSE_HOST=http://localhost:3000
+LANGFUSE_PUBLIC_KEY=pk-lf-ad-matching-localdev
+LANGFUSE_SECRET_KEY=sk-lf-ad-matching-localdev
+```
+
+UI: <http://localhost:3000> · 자동 시드 계정 `dev@local.dev` / `localdev123` · 상세는 [langfuse/README.md](langfuse/README.md).
+
+## Promptfoo — 추천 품질 평가
+
+LLM-as-judge rubric으로 에이전트 응답을 자동 채점합니다. `.env`의 `LLM_PROVIDER`/`LLM_MODEL`을 그대로 judge로 재사용하므로 추가 설정은 거의 필요 없습니다.
+
+```bash
+# 사전 1회: 테스트 케이스 yaml 생성
+uv run python scripts/generate_promptfoo_tests.py
+
+# 실행 (권장 진입점)
+uv run python promptfoo/run_eval.py
+uv run python promptfoo/run_eval.py --filter-pattern "이니스프리"
+uv run python promptfoo/run_eval.py --no-cache --max-concurrency 2
+
+# 결과 웹뷰
+cd promptfoo && npx promptfoo@latest view
+```
+
+> Node.js 18+ 와 동작 중인 Neo4j 가 필요합니다. Langfuse가 켜져 있으면 평가 중 모든 호출이 함께 trace 됩니다. 상세는 [promptfoo/README.md](promptfoo/README.md).
 
 ## 환경 변수
 
+`.env.example`을 복사한 뒤 아래 값을 채워주세요. `*` 표시는 필수.
+
+### LLM
+
+| 변수 | 설명 | 기본/예시 |
+|------|------|-----------|
+| `LLM_PROVIDER`* | `ollama` / `openai` / `anthropic` | `ollama` |
+| `LLM_MODEL`* | 모델 ID. `ollama list`/제공자 모델명과 **정확히** 일치 | `qwen2.5:7b-instruct` |
+| `OLLAMA_BASE_URL` | Ollama 사용 시 서버 URL | `http://localhost:11434` |
+| `OLLAMA_EMBED_MODEL` | Ollama 임베딩 모델 | `bge-m3` |
+| `OPENAI_API_KEY` | `LLM_PROVIDER=openai` 시 필수 | `sk-...` |
+| `ANTHROPIC_API_KEY` | `LLM_PROVIDER=anthropic` 시 필수 | `sk-ant-...` |
+
+### Neo4j (필수)
+
 | 변수 | 설명 | 예시 |
 |------|------|------|
-| `LLM_PROVIDER` | LLM 제공자 | `openai` 또는 `anthropic` |
-| `OPENAI_API_KEY` | OpenAI API 키 | `sk-...` |
-| `ANTHROPIC_API_KEY` | Anthropic API 키 | `sk-ant-...` |
-| `DATABASE_URL` | DB 연결 문자열 | `sqlite:///ad_matching.db` |
+| `NEO4J_URI`* | Bolt/Aura 연결 URI | `neo4j+s://xxxx.databases.neo4j.io` |
+| `NEO4J_USERNAME`* | 사용자 | `neo4j` |
+| `NEO4J_PASSWORD`* | 비밀번호 | `...` |
+
+### Langfuse (선택 — 켜면 자동 트레이싱)
+
+| 변수 | 설명 | 기본 |
+|------|------|------|
+| `LANGFUSE_ENABLED` | `true` 면 CallbackHandler 활성 | `false` |
+| `LANGFUSE_HOST` | Langfuse UI/Ingestion URL | `http://localhost:3000` |
+| `LANGFUSE_PUBLIC_KEY` | docker-compose가 시드한 pk | `pk-lf-ad-matching-localdev` |
+| `LANGFUSE_SECRET_KEY` | docker-compose가 시드한 sk | `sk-lf-ad-matching-localdev` |
+
+### Promptfoo (선택)
+
+| 변수 | 설명 | 기본 |
+|------|------|------|
+| `JUDGE_PROVIDER_ID` | judge LLM provider id 강제 지정. 미설정 시 `run_eval.py`가 `.env`로 자동 구성 | `ollama:chat:qwen2.5:7b-instruct` 등 |
+| `PROMPTFOO_PYTHON` | promptfoo가 띄울 Python 인터프리터. `run_eval.py`가 자동 주입 | `$(uv python find)` |
+
+### Instagram Scraper (선택 — `scripts/scrape_*.py` 사용 시)
+
+| 변수 | 설명 |
+|------|------|
+| `INSTAGRAM_USERNAME` | 스크래핑용 계정 |
+| `INSTAGRAM_PASSWORD` | 비밀번호 (미설정 시 차단됨) |
+
+### Application
+
+| 변수 | 설명 | 기본 |
+|------|------|------|
+| `APP_NAME` | UI 상단에 표시되는 이름 | `인플루언서 매칭 플랫폼` |
+| `DEBUG` | 디버그 모드 | `false` |
 
 ## 아키텍처
 
-헥사고날 아키텍처(Ports & Adapters) 패턴 적용:
+헥사고날 아키텍처(Ports & Adapters):
 
 ```
-domain/           # 핵심 비즈니스 엔티티
-application/      # 비즈니스 로직 (Use Cases, Services)
-adapters/         # 외부 시스템 연동 (UI, DB, LLM)
-infrastructure/   # 의존성 주입
-config/           # 설정
+domain/           # 핵심 비즈니스 엔티티 (Influencer, value objects)
+application/      # 비즈니스 로직 (AgentService, 포트 인터페이스)
+adapters/
+  inbound/streamlit/   # Streamlit UI
+  outbound/
+    agent/             # LangGraph + DeepAgents, tools, prompts
+    persistence/       # Neo4j / SQLite repository
+infrastructure/   # DI 컨테이너
+config/           # Pydantic Settings (.env 로딩)
+langfuse/         # Langfuse self-hosted compose
+promptfoo/        # 추천 품질 평가 harness
+scripts/          # 인덱스 구축, 시드, 스크래핑
 ```
 
-## 매칭 알고리즘
+## Agent Tools (5종)
 
-5가지 요소를 기반으로 점수 산출:
+| Tool | 기능 |
+|------|------|
+| `search_influencers_by_category` | 카테고리 기반 검색 |
+| `search_influencers_by_platform` | 플랫폼 기반 검색 |
+| `search_influencers_by_followers` | 팔로워 범위 검색 |
+| `get_influencer_details` | 인플루언서 상세 프로필 |
+| `calculate_match_score` | 5차원 매칭 점수 계산 |
+
+## 매칭 알고리즘 (5차원 가중치)
+
 - 카테고리 일치도 (30%)
 - 예산 적합도 (20%)
 - 팔로워 수 적합도 (20%)
 - 참여율 (15%)
 - 플랫폼 일치도 (15%)
 
-상위 후보에 대해 LLM 분석을 통한 정성적 추천을 제공합니다.
+상위 후보에 대해 LLM 정성 분석을 덧붙여 최종 추천을 생성합니다.
 
 ## 라이선스
 

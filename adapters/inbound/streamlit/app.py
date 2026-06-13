@@ -112,7 +112,33 @@ def main():
             advertiser=advertiser.strip(),
         )
 
-        # Agent 실행
+        # 도구명 → 사람이 읽기 쉬운 라벨
+        tool_labels = {
+            "search_influencers_by_category": "📂 카테고리 검색",
+            "search_influencers_by_platform": "📱 플랫폼 검색",
+            "search_influencers_by_followers": "👥 팔로워 범위 검색",
+            "get_influencer_details": "🔍 상세 조회",
+            "calculate_match_score": "📊 매칭 점수 계산",
+            "write_todos": "📋 작업 계획 수립",
+            "task": "🤝 Sub-agent 위임",
+            "write_file": "📝 산출물 저장",
+            "read_file": "📖 산출물 조회",
+            "edit_file": "✏️ 산출물 수정",
+            "ls": "📁 VFS 목록",
+        }
+        status_icon = {"completed": "✅", "in_progress": "🔄", "pending": "⏳"}
+
+        def render_todos(todo_box, todos):
+            """todo 목록을 placeholder에 in-place로 다시 그린다."""
+            with todo_box.container():
+                st.markdown("**📋 작업 계획 (Planning)**")
+                for i, todo in enumerate(todos, 1):
+                    icon = status_icon.get(todo.get("status", ""), "•")
+                    st.write(f"{icon} **{i}.** {todo.get('content', '')}")
+
+        result = None
+
+        # Agent 실행 (실시간 스트리밍)
         with st.status("🤔 AI 에이전트가 분석 중...", expanded=True) as status:
             try:
                 agent_service = container.agent_service(provider=provider)
@@ -121,34 +147,69 @@ def main():
                 st.error(str(e))
                 return
 
-            st.write("에이전트를 초기화하는 중...")
-            result = agent_service.run_matching(agent_input)
+            todo_box = st.empty()  # todo 패널: 이벤트마다 갱신
+            step_no = 0
 
-            if result.success:
-                # 중간 단계 표시
-                for i, step in enumerate(result.intermediate_steps, 1):
-                    tool_name = step["tool"]
-                    tool_input = step["tool_input"]
+            try:
+                for event in agent_service.run_matching_stream(agent_input):
+                    etype = event.get("type")
 
-                    # 도구 이름 한글화
-                    tool_labels = {
-                        "search_influencers_by_category": "📂 카테고리 검색",
-                        "search_influencers_by_platform": "📱 플랫폼 검색",
-                        "search_influencers_by_followers": "👥 팔로워 범위 검색",
-                        "get_influencer_details": "🔍 상세 조회",
-                        "calculate_match_score": "📊 매칭 점수 계산",
-                    }
-                    label = tool_labels.get(tool_name, f"🔧 {tool_name}")
-                    st.write(f"**Step {i}**: {label}")
+                    if etype == "tool_call":
+                        step_no += 1
+                        tool_name = event.get("tool", "")
+                        tool_input = event.get("args", {})
+                        label = tool_labels.get(tool_name, f"🔧 {tool_name}")
+                        # task 도구는 위임 대상 sub-agent를 함께 표시
+                        if tool_name == "task" and isinstance(tool_input, dict):
+                            subagent = (
+                                tool_input.get("subagent_type")
+                                or tool_input.get("agent_name")
+                                or ""
+                            )
+                            if subagent:
+                                label = f"{label} → {subagent}"
+                        # sub-agent가 호출한 도구는 들여쓰기로 구분
+                        agent_name = event.get("agent", "main")
+                        prefix = f"↳ `{agent_name}` " if agent_name != "main" else ""
+                        st.write(f"{prefix}**Step {step_no}**: {label}")
+                        with st.expander("입력 파라미터 보기", expanded=False):
+                            st.json(tool_input)
 
-                    with st.expander(f"입력 파라미터 보기", expanded=False):
-                        st.json(tool_input)
+                    elif etype == "todos":
+                        render_todos(todo_box, event.get("todos", []))
 
-                status.update(label="✅ 분석 완료!", state="complete")
-            else:
+                    elif etype == "final":
+                        result = event["output"]
+                        status.update(label="✅ 분석 완료!", state="complete")
+
+                    elif etype == "error":
+                        status.update(label="❌ 분석 실패", state="error")
+                        st.error(f"에이전트 실행 중 오류가 발생했습니다: {event.get('error')}")
+                        return
+            except Exception as e:  # noqa: BLE001 - UI 레벨 방어
                 status.update(label="❌ 분석 실패", state="error")
-                st.error(f"에이전트 실행 중 오류가 발생했습니다: {result.error}")
+                st.error(f"에이전트 실행 중 오류가 발생했습니다: {e}")
                 return
+
+        if result is None or not result.success:
+            st.error("에이전트가 결과를 반환하지 못했습니다.")
+            return
+
+        # --- VFS 산출물 ---
+        if result.files:
+            st.markdown("---")
+            st.subheader("📁 산출물 (Virtual File System)")
+            file_paths = sorted(result.files.keys())
+            selected = st.selectbox(
+                "조회할 파일 선택",
+                file_paths,
+                index=file_paths.index("/recommendation.md") if "/recommendation.md" in file_paths else 0,
+            )
+            content = result.files.get(selected, "")
+            language = "markdown" if selected.endswith(".md") else (
+                "json" if selected.endswith(".json") else "text"
+            )
+            st.code(content, language=language)
 
         # --- 결과 표시 ---
         st.markdown("---")
