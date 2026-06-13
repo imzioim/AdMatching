@@ -63,9 +63,13 @@ def main():
             """
             ### 📖 사용법
             1. 광고 컨셉 입력
-            2. 광고 아이템 입력
+            2. 광고 제품/서비스명 입력
             3. 광고주 입력
-            4. 매칭 시작 클릭
+            4. 예산 범위 선택
+            5. 선호 팔로워 규모 선택
+            6. 광고 목표 선택
+            7. 우선 고려 요소 선택 (최대 3개)
+            8. 매칭 시작 클릭
             """
         )
 
@@ -77,39 +81,135 @@ def main():
     # --- 입력 폼 ---
     st.subheader("📋 광고 정보 입력")
 
-    col1, col2 = st.columns(2)
-    with col1:
-        ad_concept = st.text_area(
-            "광고 컨셉",
-            placeholder="예: MZ세대를 타겟으로 한 트렌디하고 감각적인 여름 캠페인",
-            height=120,
-            help="광고의 전체적인 방향과 분위기를 설명해주세요.",
+    ad_concept = st.text_area(
+        "광고 컨셉 *",
+        placeholder="예: MZ세대를 타겟으로 한 트렌디하고 감각적인 여름 캠페인",
+        height=120,
+        help="광고의 전체적인 방향과 분위기를 설명해주세요.",
+    )
+    ad_item = st.text_area(
+        "광고 제품/서비스명 *",
+        placeholder="예: 여름 신상 텀블러",
+        height=100,
+        help="광고할 구체적인 제품이나 서비스를 입력해주세요.",
+    )
+    advertiser = st.text_input(
+        "광고주 (브랜드/회사명) *",
+        placeholder="예: 스타벅스코리아",
+        help="광고를 집행하는 브랜드/회사명을 입력해주세요.",
+    )
+
+    st.markdown("")
+
+    BUDGET_OPTIONS = {
+        "100만원 이하": 1_000_000,
+        "300만원 이하": 3_000_000,
+        "500만원 이하": 5_000_000,
+        "1,000만원 이하": 10_000_000,
+        "3,000만원 이하": 30_000_000,
+        "5,000만원 이하": 50_000_000,
+        "1억 이하": 100_000_000,
+        "제한 없음": None,
+    }
+
+    FOLLOWER_TIER_OPTIONS = {
+        "나노 (1만 이하)": (0, 10_000),
+        "마이크로 (10만 이하)": (10_000, 100_000),
+        "매크로 (100만 이하)": (100_000, 1_000_000),
+        "메가 (100만+)": (1_000_000, None),
+        "상관없음": (None, None),
+    }
+
+    budget_label = st.selectbox(
+        "예산 범위",
+        list(BUDGET_OPTIONS.keys()),
+        index=len(BUDGET_OPTIONS) - 1,
+        help="인플루언서 1인당 최대 예산을 선택해주세요.",
+    )
+    follower_label = st.selectbox(
+        "선호 팔로워 규모",
+        list(FOLLOWER_TIER_OPTIONS.keys()),
+        index=len(FOLLOWER_TIER_OPTIONS) - 1,
+        help="협업을 원하는 인플루언서의 팔로워 규모를 선택해주세요.",
+    )
+
+    st.markdown("")
+
+    AD_GOAL_OPTIONS = [
+        "많은 사람에게 브랜드를 알리고 싶어요",
+        "신제품/서비스 출시를 알리고 싶어요",
+        "구매나 예약으로 이어지게 하고 싶어요",
+        "앱 다운로드/회원가입을 늘리고 싶어요",
+        "이벤트 참여를 늘리고 싶어요",
+        "브랜드 SNS 팔로워를 늘리고 싶어요",
+        "잘 모르겠어요",
+        "기타 (직접 입력)",
+    ]
+
+    PRIORITY_FACTOR_OPTIONS = [
+        "팔로워 수",
+        "참여율 (Engagement Rate)",
+        "광고 단가 (비용 효율)",
+        "인플루언서 이미지/평판",
+        "과거 광고 협업 이력",
+        "낮은 광고 게시물 비율",
+        "높은 게시 빈도",
+        "광고 아이템과의 높은 적합도",
+        "균형 있게 추천받기",
+    ]
+
+    ad_goal_select = st.selectbox(
+        "광고 목표 (KPI) *",
+        AD_GOAL_OPTIONS,
+        index=None,
+        placeholder="광고 목표를 선택해주세요",
+        help="이번 광고 캠페인을 통해 달성하려는 목표를 선택해주세요.",
+    )
+    if ad_goal_select == "기타 (직접 입력)":
+        ad_goal_custom = st.text_input(
+            "광고 목표 직접 입력",
+            placeholder="달성하고 싶은 목표를 입력해주세요",
         )
-        advertiser = st.text_input(
-            "광고주",
-            placeholder="예: 패션하우스, 뷰티코스메틱",
-            help="광고를 집행하는 브랜드/회사명을 입력해주세요.",
-        )
-    with col2:
-        ad_item = st.text_area(
-            "광고 아이템",
-            placeholder="예: 여름 신상 원피스 컬렉션, 비치웨어 라인",
-            height=120,
-            help="광고할 구체적인 제품이나 서비스를 입력해주세요.",
-        )
+    else:
+        ad_goal_custom = ""
+
+    priority_factors = st.multiselect(
+        "우선 고려 요소 * (최대 3개)",
+        PRIORITY_FACTOR_OPTIONS,
+        max_selections=3,
+        help="인플루언서 선정 시 가장 중요하게 볼 요소를 최대 3개 선택해주세요.",
+    )
 
     st.markdown("")
 
     # --- 실행 버튼 ---
     if st.button("🚀 인플루언서 매칭 시작", type="primary", use_container_width=True):
         if not all([ad_concept.strip(), ad_item.strip(), advertiser.strip()]):
-            st.error("모든 항목을 입력해주세요.")
+            st.error("광고 컨셉, 광고 제품/서비스명, 광고주를 모두 입력해주세요.")
             return
+        if not ad_goal_select:
+            st.error("광고 목표를 선택해주세요.")
+            return
+        if ad_goal_select == "기타 (직접 입력)" and not ad_goal_custom.strip():
+            st.error("광고 목표를 직접 입력해주세요.")
+            return
+        if not priority_factors:
+            st.error("우선 고려 요소를 1개 이상 선택해주세요.")
+            return
+
+        ad_goal = ad_goal_custom.strip() if ad_goal_select == "기타 (직접 입력)" else ad_goal_select
+        budget_max = BUDGET_OPTIONS[budget_label]
+        min_followers, max_followers = FOLLOWER_TIER_OPTIONS[follower_label]
 
         agent_input = AgentInput(
             ad_concept=ad_concept.strip(),
             ad_item=ad_item.strip(),
             advertiser=advertiser.strip(),
+            ad_goal=ad_goal,
+            priority_factors=priority_factors,
+            budget_max=budget_max,
+            min_followers=min_followers,
+            max_followers=max_followers,
         )
 
         # 도구명 → 사람이 읽기 쉬운 라벨

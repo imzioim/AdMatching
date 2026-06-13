@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Optional
 
 from adapters.outbound.agent.agent_factory import AgentFactory
+from adapters.outbound.agent.supervisor.supervisor_factory import SupervisorFactory
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
 
 
@@ -18,6 +19,11 @@ class AgentInput:
     ad_concept: str
     ad_item: str
     advertiser: str
+    ad_goal: str = ""
+    priority_factors: List[str] = field(default_factory=list)
+    budget_max: Optional[int] = None
+    min_followers: Optional[int] = None
+    max_followers: Optional[int] = None
 
 
 @dataclass
@@ -52,6 +58,7 @@ class AgentService:
         model: Optional[str] = None,
         base_url: Optional[str] = None,
         langfuse_enabled: bool = False,
+        use_supervisor: bool = True,
     ):
         self.influencer_repo = influencer_repo
         self.provider = provider
@@ -59,6 +66,7 @@ class AgentService:
         self.model = model
         self.base_url = base_url
         self.langfuse_enabled = langfuse_enabled
+        self.use_supervisor = use_supervisor
         self._agent = None
         self._langfuse_handler = None
 
@@ -80,15 +88,22 @@ class AgentService:
 
     @property
     def agent(self):
-        # ad_post_repo는 주입하지 않음 → 광고 이력 도구 비활성화
         if self._agent is None:
-            self._agent = AgentFactory.create_agent(
-                provider=self.provider,
-                influencer_repo=self.influencer_repo,
-                api_key=self.api_key,
-                model=self.model,
-                base_url=self.base_url,
-            )
+            if self.use_supervisor:
+                self._agent = SupervisorFactory.create_supervisor(
+                    provider=self.provider,
+                    api_key=self.api_key,
+                    model=self.model,
+                    base_url=self.base_url,
+                )
+            else:
+                self._agent = AgentFactory.create_agent(
+                    provider=self.provider,
+                    influencer_repo=self.influencer_repo,
+                    api_key=self.api_key,
+                    model=self.model,
+                    base_url=self.base_url,
+                )
         return self._agent
 
     def _build_invoke_config(self) -> Dict[str, Any]:
@@ -236,14 +251,26 @@ class AgentService:
 
     def _format_input(self, agent_input: AgentInput) -> str:
         """에이전트 입력 포맷팅."""
+        priority_str = ", ".join(agent_input.priority_factors) if agent_input.priority_factors else "없음"
+        budget_str = f"{agent_input.budget_max:,}원 이하" if agent_input.budget_max else "제한 없음"
+        follower_str = (
+            f"{agent_input.min_followers:,} ~ {agent_input.max_followers:,}"
+            if agent_input.min_followers and agent_input.max_followers
+            else f"{agent_input.min_followers:,}+" if agent_input.min_followers
+            else "상관없음"
+        )
         return f"""다음 광고에 적합한 인플루언서를 찾아 추천해주세요.
 
 광고 컨셉: {agent_input.ad_concept}
-광고 아이템: {agent_input.ad_item}
+광고 제품/서비스: {agent_input.ad_item}
 광고주: {agent_input.advertiser}
+광고 목표: {agent_input.ad_goal}
+우선 고려 요소: {priority_str}
+예산: {budget_str}
+선호 팔로워 규모: {follower_str}
 
 지시:
-1. write_todos로 작업 계획을 먼저 수립하세요.
-2. search-agent → detail-agent → scoring-agent 순서로 task 도구를 사용해 위임하세요.
-3. 최종 추천서는 write_file("/recommendation.md", ...)으로 저장한 뒤 사용자에게 한국어 마크다운으로 반환하세요.
-4. 상위 5명을 각각의 추천 이유와 함께 제시하세요."""
+1. parse_ad_request 툴로 카테고리/플랫폼을 먼저 추출하세요.
+2. call_recommendation_agent 툴로 추천 결과를 받으세요.
+3. call_report_agent 툴로 최종 리포트를 생성하세요.
+4. 리포트를 한국어 마크다운으로 사용자에게 반환하세요."""
