@@ -1,0 +1,371 @@
+"""테스트/개발용 in-memory mock repository와 더미 인플루언서 데이터.
+
+실제 Neo4j 어댑터가 준비되기 전까지 추천 파이프라인을 독립적으로 돌리기 위한 것.
+더미 데이터는 Step 2~4 로직의 분기를 모두 밟아볼 수 있도록 엣지케이스를 포함한다.
+(비공개 / 장기 비활동 / danger 평판 / 선정적 콘텐츠 / 예산 경계 / 릴스 없음 /
+ 광고 과다 / 광고 피로도 / 성과 불안정 / 적은 광고 수 / 나노~매크로 다양한 규모)
+
+기준일: 2026-06-13 (활동 점검의 '최근 90일' = 2026-03-15 이후).
+"""
+
+from datetime import date
+
+from adapters.outbound.agent.recommendation.read_model import InfluencerProfile
+from adapters.outbound.agent.recommendation.repository import RecommendationRepositoryPort
+
+_RECENT = date(2026, 6, 1)  # 최근 크롤링/게시 기준
+
+
+def make_mock_influencers() -> list[InfluencerProfile]:
+    """엣지케이스를 포함한 더미 인플루언서 13명."""
+    return [
+        # 1. 정상 강후보 (뷰티, 마이크로, clean) — 50만~100만 tier budget_fit
+        InfluencerProfile(
+            influencer_id="inf_001",
+            screen_name="@beauty_jiyeon",
+            follower_count=82_000,
+            category="beauty",
+            profile_url="https://instagram.com/beauty_jiyeon",
+            last_post_date=date(2026, 6, 5),
+            last_crawled_at=_RECENT,
+            engagement_rate=3.76,
+            avg_engagement_count=1397,
+            avg_comment_count=120,
+            post_frequency=14,
+            ad_post_ratio=18.75,
+            ad_engagement_rate=3.21,
+            ad_post_count=6,
+            recent_post_engagements=(1050, 980, 1200, 1500, 1100),
+            reels_post_count_6m=8,
+            reels_avg_views=45_000,
+            reels_views_available=True,
+            collaborated_brands=("그린코스메틱", "퓨어스킨"),
+            reputation_flag="clean",
+            profile_bio="데일리 스킨케어 루틴 공유 | 협찬 문의 DM",
+            top_hashtags=("스킨케어", "데일리메이크업", "뷰티"),
+        ),
+        # 2. 정상 후보, 예산 경계 근처 (뷰티/라이프, ~95k)
+        InfluencerProfile(
+            influencer_id="inf_002",
+            screen_name="@daily_minji",
+            follower_count=95_000,
+            category="beauty",
+            last_post_date=date(2026, 6, 8),
+            last_crawled_at=_RECENT,
+            engagement_rate=4.10,
+            avg_engagement_count=1600,
+            avg_comment_count=140,
+            post_frequency=12,
+            ad_post_ratio=22.0,
+            ad_engagement_rate=3.40,
+            ad_post_count=5,
+            recent_post_engagements=(1500, 1600, 1400, 1700, 1550),
+            reels_post_count_6m=5,
+            reels_avg_views=52_000,
+            reels_views_available=True,
+            collaborated_brands=("내추럴뷰티",),
+            reputation_flag="clean",
+        ),
+        # 3. 정상 후보 (패션, ~60k)
+        InfluencerProfile(
+            influencer_id="inf_003",
+            screen_name="@style_eunji",
+            follower_count=60_000,
+            category="fashion",
+            last_post_date=date(2026, 6, 2),
+            last_crawled_at=_RECENT,
+            engagement_rate=3.50,
+            avg_engagement_count=900,
+            avg_comment_count=70,
+            post_frequency=10,
+            ad_post_ratio=25.0,
+            ad_engagement_rate=2.90,
+            ad_post_count=4,
+            recent_post_engagements=(800, 950, 900, 1000, 850),
+            reels_post_count_6m=6,
+            reels_avg_views=30_000,
+            reels_views_available=True,
+            collaborated_brands=("데일리룩",),
+            reputation_flag="clean",
+        ),
+        # 4. 평판 danger (피트니스) → Step 3 즉시 제거
+        InfluencerProfile(
+            influencer_id="inf_004",
+            screen_name="@fit_jimin",
+            follower_count=120_000,
+            category="fitness",
+            last_post_date=date(2026, 6, 4),
+            last_crawled_at=_RECENT,
+            engagement_rate=4.50,
+            avg_engagement_count=2200,
+            avg_comment_count=180,
+            post_frequency=15,
+            ad_post_ratio=30.0,
+            ad_engagement_rate=3.10,
+            ad_post_count=7,
+            recent_post_engagements=(2000, 2200, 2400, 2100, 2300),
+            reputation_flag="danger",
+            cached_issue_score=0.85,
+        ),
+        # 5. 선정적 콘텐츠 content_flag (밈/유머) → Step 3 즉시 제거
+        InfluencerProfile(
+            influencer_id="inf_005",
+            screen_name="@meme_hoony",
+            follower_count=140_000,
+            category="lifestyle",
+            last_post_date=date(2026, 6, 6),
+            last_crawled_at=_RECENT,
+            engagement_rate=5.20,
+            avg_engagement_count=3000,
+            avg_comment_count=400,
+            post_frequency=20,
+            ad_post_ratio=35.0,
+            ad_engagement_rate=2.50,
+            ad_post_count=8,
+            content_flag=True,
+            reputation_flag="caution",
+            cached_issue_score=0.45,
+        ),
+        # 6. 비공개 계정 → Step 2 활동 점검에서 제거
+        InfluencerProfile(
+            influencer_id="inf_006",
+            screen_name="@food_suji",
+            follower_count=70_000,
+            category="food",
+            is_private=True,
+            last_post_date=date(2026, 6, 1),
+            last_crawled_at=_RECENT,
+            engagement_rate=3.90,
+            post_frequency=11,
+        ),
+        # 7. 장기 비활동(최근 90일 내 게시물 없음) → Step 2 활동 점검에서 제거
+        InfluencerProfile(
+            influencer_id="inf_007",
+            screen_name="@travel_dormant",
+            follower_count=88_000,
+            category="lifestyle",
+            last_post_date=date(2025, 12, 1),
+            last_crawled_at=date(2026, 1, 5),
+            engagement_rate=2.80,
+            post_frequency=0,
+        ),
+        # 8. 미드급 (테크, ~150k)
+        InfluencerProfile(
+            influencer_id="inf_008",
+            screen_name="@tech_review_kim",
+            follower_count=150_000,
+            category="tech",
+            last_post_date=date(2026, 6, 7),
+            last_crawled_at=_RECENT,
+            engagement_rate=2.60,
+            avg_engagement_count=2100,
+            avg_comment_count=300,
+            post_frequency=8,
+            ad_post_ratio=28.0,
+            ad_engagement_rate=2.20,
+            ad_post_count=5,
+            recent_post_engagements=(2000, 2100, 1900, 2300, 2200),
+            reels_post_count_6m=10,
+            reels_avg_views=80_000,
+            reels_views_available=True,
+            collaborated_brands=("갤럭시기어", "테크라인"),
+            reputation_flag="clean",
+        ),
+        # 9. 나노 (뷰티, ~9k), 광고 게시물 적음 → ad_fatigue_low_confidence
+        InfluencerProfile(
+            influencer_id="inf_009",
+            screen_name="@nano_seoyeon",
+            follower_count=9_000,
+            category="beauty",
+            last_post_date=date(2026, 6, 3),
+            last_crawled_at=_RECENT,
+            engagement_rate=6.80,
+            avg_engagement_count=600,
+            avg_comment_count=90,
+            post_frequency=18,
+            ad_post_ratio=10.0,
+            ad_engagement_rate=6.10,
+            ad_post_count=2,  # < 3 → 신뢰도 낮음 warning
+            recent_post_engagements=(550, 600, 620, 580, 650),
+            reputation_flag="clean",
+        ),
+        # 10. 매크로 (라이프, ~600k) — 소액 예산엔 budget_outlier
+        InfluencerProfile(
+            influencer_id="inf_010",
+            screen_name="@macro_hyun",
+            follower_count=600_000,
+            category="lifestyle",
+            last_post_date=date(2026, 6, 9),
+            last_crawled_at=_RECENT,
+            engagement_rate=2.10,
+            avg_engagement_count=9000,
+            avg_comment_count=600,
+            post_frequency=9,
+            ad_post_ratio=32.0,
+            ad_engagement_rate=1.60,
+            ad_post_count=6,
+            recent_post_engagements=(8000, 9000, 12000, 8500, 9500),
+            reputation_flag="clean",
+        ),
+        # 11. 광고 과다 (뷰티, 45%) → ad_ratio_high + ad_fatigue_high warning
+        InfluencerProfile(
+            influencer_id="inf_011",
+            screen_name="@ad_heavy_park",
+            follower_count=75_000,
+            category="beauty",
+            last_post_date=date(2026, 6, 5),
+            last_crawled_at=_RECENT,
+            engagement_rate=2.40,
+            avg_engagement_count=900,
+            avg_comment_count=60,
+            post_frequency=16,
+            ad_post_ratio=45.0,
+            ad_engagement_rate=1.00,  # 일반 대비 크게 낮음 → 광고 피로도 높음
+            ad_post_count=9,
+            recent_post_engagements=(900, 850, 950, 880, 920),
+            reputation_flag="clean",
+        ),
+        # 12. 릴스 이력 없음 (패션) → 릴스 선택 시 reels_no_history / cost_estimate_low_confidence
+        InfluencerProfile(
+            influencer_id="inf_012",
+            screen_name="@no_reels_yuna",
+            follower_count=68_000,
+            category="fashion",
+            last_post_date=date(2026, 6, 6),
+            last_crawled_at=_RECENT,
+            engagement_rate=3.30,
+            avg_engagement_count=1000,
+            avg_comment_count=80,
+            post_frequency=12,
+            ad_post_ratio=20.0,
+            ad_engagement_rate=2.80,
+            ad_post_count=4,
+            recent_post_engagements=(1000, 1100, 950, 1050, 900),
+            reels_post_count_6m=0,
+            reels_views_available=False,
+            reputation_flag="clean",
+        ),
+        # 13. 성과 불안정 (뷰티, 게시물 하나가 평균 왜곡) → performance_unstable
+        InfluencerProfile(
+            influencer_id="inf_013",
+            screen_name="@spiky_dahye",
+            follower_count=90_000,
+            category="beauty",
+            last_post_date=date(2026, 6, 7),
+            last_crawled_at=_RECENT,
+            engagement_rate=3.10,
+            avg_engagement_count=2466,
+            avg_comment_count=110,
+            post_frequency=13,
+            ad_post_ratio=24.0,
+            ad_engagement_rate=2.70,
+            ad_post_count=5,
+            recent_post_engagements=(1050, 980, 1200, 8000, 1100),  # 8000 하나가 평균 왜곡 (안정성<0.5)
+            reels_post_count_6m=4,
+            reels_avg_views=40_000,
+            reels_views_available=True,
+            collaborated_brands=("뷰티컴퍼니",),
+            reputation_flag="clean",
+        ),
+    ]
+
+
+class InMemoryRecommendationRepository(RecommendationRepositoryPort):
+    """더미 데이터를 메모리에 들고 있는 mock 구현체."""
+
+    def __init__(self, influencers: list[InfluencerProfile] | None = None):
+        self._influencers = influencers if influencers is not None else make_mock_influencers()
+        self._by_id = {inf.influencer_id: inf for inf in self._influencers}
+
+    def get_all_influencers(self) -> list[InfluencerProfile]:
+        return list(self._influencers)
+
+    def get_by_ids(self, influencer_ids: list[str]) -> list[InfluencerProfile]:
+        return [self._by_id[i] for i in influencer_ids if i in self._by_id]
+
+    def count_all(self) -> int:
+        return len(self._influencers)
+
+
+# ============================================================
+# Step 5·6 Fake (결정론적 — 실제 LLM/웹검색 없이 그럴듯한 분석값 생성)
+# ============================================================
+from adapters.outbound.agent.recommendation.llm import LLMAnalysisClient, WebSearchClient
+from adapters.outbound.agent.recommendation.scoring import (
+    category_fit_score,
+    infer_target_category,
+)
+
+_SENSITIVE_KEYWORDS = (
+    "다이어트", "건강기능식품", "체중감량", "의료", "병원", "시술", "금융", "투자", "주류", "의약",
+)
+
+
+def _is_sensitive_product(product: str) -> bool:
+    low = product.lower()
+    return any(kw.lower() in low for kw in _SENSITIVE_KEYWORDS)
+
+
+class FakeLLMAnalysisClient(LLMAnalysisClient):
+    """카테고리 적합도/키워드로 결정론적 분석값을 만드는 Fake."""
+
+    def analyze_tone(self, profile, campaign) -> dict:
+        target = infer_target_category(campaign["product"], campaign["brand"])
+        cat_fit = category_fit_score(profile, target)
+        has_tone = bool(campaign.get("brand_tone"))
+        tms = round(min(1.0, 0.5 + 0.4 * cat_fit + (0.05 if has_tone else 0.0)), 3)
+        return {
+            "caption_style": "친근한 구어체",
+            "main_hashtag_categories": list(profile.top_hashtags[:2]) or [target or "general"],
+            "content_distribution": {"daily_life": 0.4, "review": 0.3, "information": 0.2, "emotional": 0.1},
+            "self_positioning": profile.profile_bio or f"{profile.category} 콘텐츠 크리에이터",
+            "tone_match_score": tms,
+            "tone_match_reasoning": "카테고리·해시태그 기반 추정(Fake)",
+            "low_confidence": not has_tone,
+        }
+
+    def analyze_creative(self, profile, campaign) -> dict:
+        target = infer_target_category(campaign["product"], campaign["brand"])
+        cat_fit = category_fit_score(profile, target)
+        return {
+            "ad_expression_style": "혼합형",
+            "ad_caption_tone": "진정성 후기형",
+            "engagement_method": "혼합",
+            "creative_fit_score": round(0.5 + 0.35 * cat_fit, 3),
+            "creative_fit_reasoning": "광고 게시물 카테고리 적합도 기반 추정(Fake)",
+            "data_insufficient": profile.ad_post_count == 0,
+            "low_confidence": profile.ad_post_count < 3,
+        }
+
+    def analyze_reputation(self, screen_name, search_results) -> dict:
+        return {
+            "new_issue_found": False,
+            "issue_severity": None,
+            "issue_summary": None,
+            "reputation_risk_score": 0.05,
+            "reasoning": "검색 결과에서 신규 논란 이슈 발견되지 않음(Fake)",
+        }
+
+    def analyze_legal(self, profile, campaign, search_results) -> dict:
+        sensitive = _is_sensitive_product(campaign["product"])
+        return {
+            "sensitive_category": sensitive,
+            "sensitive_category_reason": "규제 대상 업종 키워드 감지" if sensitive else None,
+            "ad_disclosure_compliant": True,
+            "ad_disclosure_note": None,
+            "exaggeration_history": False,
+            "exaggeration_note": None,
+            "legal_risk_score": 0.3 if sensitive else 0.05,
+            "reasoning": "민감 업종 해당, 표현 주의 필요(Fake)" if sensitive else "광고 표기 양호·과장 광고 이력 없음(Fake)",
+            "legal_note": "민감 업종이라 광고 표현에 주의가 필요해요." if sensitive else None,
+        }
+
+
+class FakeWebSearchClient(WebSearchClient):
+    """항상 빈 결과(=이슈 없음)를 반환하는 Fake."""
+
+    def reputation_search(self, screen_name) -> list[str]:
+        return []
+
+    def legal_search(self, screen_name, product) -> list[str]:
+        return []
