@@ -66,10 +66,9 @@ def main():
             2. 광고 제품/서비스명 입력
             3. 광고주 입력
             4. 예산 범위 선택
-            5. 선호 팔로워 규모 선택
-            6. 광고 목표 선택
-            7. 우선 고려 요소 선택 (최대 3개)
-            8. 매칭 시작 클릭
+            5. 광고 목표 선택
+            6. 우선 고려 요소 선택 (최대 3개)
+            7. 매칭 시작 클릭
             """
         )
 
@@ -80,60 +79,6 @@ def main():
 
     # --- 입력 폼 ---
     st.subheader("📋 광고 정보 입력")
-
-    ad_concept = st.text_area(
-        "광고 컨셉 *",
-        placeholder="예: MZ세대를 타겟으로 한 트렌디하고 감각적인 여름 캠페인",
-        height=120,
-        help="광고의 전체적인 방향과 분위기를 설명해주세요.",
-    )
-    ad_item = st.text_area(
-        "광고 제품/서비스명 *",
-        placeholder="예: 여름 신상 텀블러",
-        height=100,
-        help="광고할 구체적인 제품이나 서비스를 입력해주세요.",
-    )
-    advertiser = st.text_input(
-        "광고주 (브랜드/회사명) *",
-        placeholder="예: 스타벅스코리아",
-        help="광고를 집행하는 브랜드/회사명을 입력해주세요.",
-    )
-
-    st.markdown("")
-
-    BUDGET_OPTIONS = {
-        "100만원 이하": 1_000_000,
-        "300만원 이하": 3_000_000,
-        "500만원 이하": 5_000_000,
-        "1,000만원 이하": 10_000_000,
-        "3,000만원 이하": 30_000_000,
-        "5,000만원 이하": 50_000_000,
-        "1억 이하": 100_000_000,
-        "제한 없음": None,
-    }
-
-    FOLLOWER_TIER_OPTIONS = {
-        "나노 (1만 이하)": (0, 10_000),
-        "마이크로 (10만 이하)": (10_000, 100_000),
-        "매크로 (100만 이하)": (100_000, 1_000_000),
-        "메가 (100만+)": (1_000_000, None),
-        "상관없음": (None, None),
-    }
-
-    budget_label = st.selectbox(
-        "예산 범위",
-        list(BUDGET_OPTIONS.keys()),
-        index=len(BUDGET_OPTIONS) - 1,
-        help="인플루언서 1인당 최대 예산을 선택해주세요.",
-    )
-    follower_label = st.selectbox(
-        "선호 팔로워 규모",
-        list(FOLLOWER_TIER_OPTIONS.keys()),
-        index=len(FOLLOWER_TIER_OPTIONS) - 1,
-        help="협업을 원하는 인플루언서의 팔로워 규모를 선택해주세요.",
-    )
-
-    st.markdown("")
 
     AD_GOAL_OPTIONS = [
         "많은 사람에게 브랜드를 알리고 싶어요",
@@ -157,6 +102,68 @@ def main():
         "광고 아이템과의 높은 적합도",
         "균형 있게 추천받기",
     ]
+
+    BUDGET_OPTIONS = {
+        "10만원 미만": 100_000,
+        "10만~50만원": 500_000,
+        "50만~100만원": 1_000_000,
+        "100만~300만원": 3_000_000,
+        "300만~500만원": 5_000_000,
+        "500만~1000만원": 10_000_000,
+        "1000만원 이상": None,
+        "아직 정해지지 않음": None,
+    }
+
+    FOLLOWER_TIER_OPTIONS = {
+        "나노 (1만 이하)": (0, 10_000),
+        "마이크로 (10만 이하)": (10_000, 100_000),
+        "매크로 (100만 이하)": (100_000, 1_000_000),
+        "메가 (100만+)": (1_000_000, None),
+        "상관없음": (None, None),
+    }
+
+    CONTENT_FORMAT_OPTIONS = ["피드 포스트+사진", "릴스 (Reels)", "스토리", "라이브 방송"]
+
+    POST_DURATION_OPTIONS = ["1개월", "3개월 (90일)", "6개월 (180일)", "1년 이상"]
+
+    EXCLUDE_TYPE_OPTIONS = [
+        "광고 게시물 비율이 높은 계정",
+        "최근 논란 또는 부정 이슈가 확인된 계정",
+        "브랜드와 무관한 논쟁성 콘텐츠 비중이 높은 계정",
+        "자극적이거나 선정적인 콘텐츠가 많은 계정",
+        "브랜드 톤과 맞지 않는 유머/밈 중심 계정",
+        "댓글 반응이 부정적인 계정",
+        "팔로워 수 대비 참여율이 낮은 계정",
+        "최근 게시 활동이 적은 계정",
+        "최근 경쟁사 광고 이력이 있는 계정",
+    ]
+
+    # ── 필수 항목 ──────────────────────────────────────────────────
+    ad_concept = st.text_area(
+        "광고 컨셉 *",
+        placeholder="예: MZ세대를 타겟으로 한 트렌디하고 감각적인 여름 캠페인",
+        height=120,
+        help="광고의 전체적인 방향과 분위기를 설명해주세요.",
+    )
+    ad_item = st.text_area(
+        "광고 제품/서비스명 *",
+        placeholder="예: 여름 신상 텀블러",
+        height=80,
+        help="광고할 구체적인 제품이나 서비스를 입력해주세요.",
+    )
+    advertiser = st.text_input(
+        "광고주 (브랜드/회사명) *",
+        placeholder="예: 스타벅스코리아",
+        help="광고를 집행하는 브랜드/회사명을 입력해주세요.",
+    )
+
+    budget_label = st.selectbox(
+        "예산 범위 (인플루언서 1인당) *",
+        list(BUDGET_OPTIONS.keys()),
+        index=None,
+        placeholder="예산 범위를 선택해주세요",
+        help="예산 기준으로 적정 팔로워 규모와 후보 풀이 결정됩니다.",
+    )
 
     ad_goal_select = st.selectbox(
         "광고 목표 (KPI) *",
@@ -182,10 +189,46 @@ def main():
 
     st.markdown("")
 
+    # ── 선택 항목 ──────────────────────────────────────────────────
+    with st.expander("⚙️ 상세 옵션 (선택)"):
+        col1, col2 = st.columns(2)
+        with col1:
+            content_format = st.multiselect(
+                "희망 콘텐츠 형식",
+                CONTENT_FORMAT_OPTIONS,
+                help="광고를 게시할 콘텐츠 형식을 선택해주세요. (복수 선택 가능)",
+            )
+        with col2:
+            follower_label = st.selectbox(
+                "선호 팔로워 규모",
+                list(FOLLOWER_TIER_OPTIONS.keys()),
+                index=len(FOLLOWER_TIER_OPTIONS) - 1,
+                help="참고용입니다. 실제 추천은 예산과 연동됩니다.",
+            )
+            only_story = content_format == ["스토리"]
+            post_duration = st.selectbox(
+                "희망 게시 유지 기간",
+                POST_DURATION_OPTIONS,
+                index=0,
+                disabled=only_story,
+                help="스토리만 선택 시 비활성화됩니다. (스토리는 24시간 후 자동 삭제)" if only_story else "게시물을 얼마나 오래 유지하길 원하시나요?",
+            )
+        exclude_types = st.multiselect(
+            "피하고 싶은 인플루언서 유형",
+            EXCLUDE_TYPE_OPTIONS,
+            max_selections=3,
+            help="피하고 싶은 인플루언서 유형이 있다면 선택해주세요. (최대 3개)",
+        )
+
+    st.markdown("")
+
     # --- 실행 버튼 ---
     if st.button("🚀 인플루언서 매칭 시작", type="primary", use_container_width=True):
         if not all([ad_concept.strip(), ad_item.strip(), advertiser.strip()]):
             st.error("광고 컨셉, 광고 제품/서비스명, 광고주를 모두 입력해주세요.")
+            return
+        if not budget_label:
+            st.error("예산 범위를 선택해주세요.")
             return
         if not ad_goal_select:
             st.error("광고 목표를 선택해주세요.")
@@ -200,6 +243,7 @@ def main():
         ad_goal = ad_goal_custom.strip() if ad_goal_select == "기타 (직접 입력)" else ad_goal_select
         budget_max = BUDGET_OPTIONS[budget_label]
         min_followers, max_followers = FOLLOWER_TIER_OPTIONS[follower_label]
+        post_duration_val = "" if only_story else post_duration
 
         agent_input = AgentInput(
             ad_concept=ad_concept.strip(),
@@ -210,6 +254,9 @@ def main():
             budget_max=budget_max,
             min_followers=min_followers,
             max_followers=max_followers,
+            content_format=content_format,
+            post_duration=post_duration_val,
+            exclude_types=exclude_types,
         )
 
         # 도구명 → 사람이 읽기 쉬운 라벨

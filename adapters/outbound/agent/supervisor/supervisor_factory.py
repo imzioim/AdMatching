@@ -8,9 +8,10 @@ from typing import Optional
 
 from deepagents import create_deep_agent
 
-from adapters.outbound.agent.tools.planner_tools import create_parse_ad_request_tool
+from adapters.outbound.agent.supervisor.parse_tools import create_parse_ad_request_tool
 from adapters.outbound.agent.supervisor.mock.recommendation_mock import call_recommendation_agent
 from adapters.outbound.agent.supervisor.mock.report_mock import call_report_agent
+from adapters.outbound.agent.supervisor.recovery_tools import RECOVERY_TOOLS
 from adapters.outbound.agent.supervisor.supervisor_prompts import SUPERVISOR_SYSTEM_PROMPT
 from adapters.outbound.agent.middleware.progress_middleware import ProgressEmitterMiddleware
 
@@ -56,6 +57,7 @@ class SupervisorFactory:
             parse_ad_request,
             call_recommendation_agent,
             call_report_agent,
+            *RECOVERY_TOOLS,
         ]
 
         agent = create_deep_agent(
