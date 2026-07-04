@@ -1,17 +1,17 @@
-"""Step 5·6의 외부 의존성 포트 (LLM 분석 / 웹검색).
+"""외부 의존성 포트 (LLM 분석 / 웹검색).
 
 repository와 동일하게 포트로 추상화해서, 결정론적 Fake(mocks)로 테스트하고
-실제 어댑터(langchain_llm)는 thin하게 교체한다. 노드는 이 포트에만 의존한다.
+실제 어댑터(analysis_adapter)는 thin하게 교체한다. 도구는 이 포트에만 의존한다.
 """
 
 from abc import ABC, abstractmethod
 
-from adapters.outbound.agent.recommendation.read_model import InfluencerProfile
-from adapters.outbound.agent.recommendation.state import CampaignInput
+from adapters.outbound.agent.recommendation.logic.influencer_profile import InfluencerProfile
+from adapters.outbound.agent.recommendation.logic.schema import CampaignInput
 
 
 class LLMAnalysisClient(ABC):
-    """Step 5·6의 LLM 분석 포트. 각 메서드는 해당 분석의 JSON 결과(dict)를 반환한다."""
+    """LLM 분석 포트. 각 메서드는 해당 분석의 JSON 결과(dict)를 반환한다."""
 
     @abstractmethod
     def analyze_tone(self, profile: InfluencerProfile, campaign: CampaignInput) -> dict:
@@ -37,7 +37,7 @@ class LLMAnalysisClient(ABC):
 
 
 class WebSearchClient(ABC):
-    """Step 6의 웹검색 포트."""
+    """웹검색 포트."""
 
     @abstractmethod
     def reputation_search(self, screen_name: str) -> list[str]:

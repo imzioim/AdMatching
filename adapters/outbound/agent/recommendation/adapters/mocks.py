@@ -1,7 +1,7 @@
 """테스트/개발용 in-memory mock repository와 더미 인플루언서 데이터.
 
 실제 Neo4j 어댑터가 준비되기 전까지 추천 파이프라인을 독립적으로 돌리기 위한 것.
-더미 데이터는 Step 2~4 로직의 분기를 모두 밟아볼 수 있도록 엣지케이스를 포함한다.
+더미 데이터는 룰 기반 로직의 분기를 모두 밟아볼 수 있도록 엣지케이스를 포함한다.
 (비공개 / 장기 비활동 / danger 평판 / 선정적 콘텐츠 / 예산 경계 / 릴스 없음 /
  광고 과다 / 광고 피로도 / 성과 불안정 / 적은 광고 수 / 나노~매크로 다양한 규모)
 
@@ -10,8 +10,8 @@
 
 from datetime import date
 
-from adapters.outbound.agent.recommendation.read_model import InfluencerProfile
-from adapters.outbound.agent.recommendation.repository import RecommendationRepositoryPort
+from adapters.outbound.agent.recommendation.logic.influencer_profile import InfluencerProfile
+from adapters.outbound.agent.recommendation.ports.repository_port import RecommendationRepositoryPort
 
 _RECENT = date(2026, 6, 1)  # 최근 크롤링/게시 기준
 
@@ -88,7 +88,7 @@ def make_mock_influencers() -> list[InfluencerProfile]:
             collaborated_brands=("데일리룩",),
             reputation_flag="clean",
         ),
-        # 4. 평판 danger (피트니스) → Step 3 즉시 제거
+        # 4. 평판 danger (피트니스) → 하드 제외로 즉시 제거
         InfluencerProfile(
             influencer_id="inf_004",
             screen_name="@fit_jimin",
@@ -107,7 +107,7 @@ def make_mock_influencers() -> list[InfluencerProfile]:
             reputation_flag="danger",
             cached_issue_score=0.85,
         ),
-        # 5. 선정적 콘텐츠 content_flag (밈/유머) → Step 3 즉시 제거
+        # 5. 선정적 콘텐츠 content_flag (밈/유머) → 하드 제외로 즉시 제거
         InfluencerProfile(
             influencer_id="inf_005",
             screen_name="@meme_hoony",
@@ -126,7 +126,7 @@ def make_mock_influencers() -> list[InfluencerProfile]:
             reputation_flag="caution",
             cached_issue_score=0.45,
         ),
-        # 6. 비공개 계정 → Step 2 활동 점검에서 제거
+        # 6. 비공개 계정 → 활동 점검에서 제거
         InfluencerProfile(
             influencer_id="inf_006",
             screen_name="@food_suji",
@@ -138,7 +138,7 @@ def make_mock_influencers() -> list[InfluencerProfile]:
             engagement_rate=3.90,
             post_frequency=11,
         ),
-        # 7. 장기 비활동(최근 90일 내 게시물 없음) → Step 2 활동 점검에서 제거
+        # 7. 장기 비활동(최근 90일 내 게시물 없음) → 활동 점검에서 제거
         InfluencerProfile(
             influencer_id="inf_007",
             screen_name="@travel_dormant",
@@ -288,13 +288,10 @@ class InMemoryRecommendationRepository(RecommendationRepositoryPort):
 
 
 # ============================================================
-# Step 5·6 Fake (결정론적 — 실제 LLM/웹검색 없이 그럴듯한 분석값 생성)
+# LLM 분석 Fake (결정론적 — 실제 LLM/웹검색 없이 그럴듯한 분석값 생성)
 # ============================================================
-from adapters.outbound.agent.recommendation.llm import LLMAnalysisClient, WebSearchClient
-from adapters.outbound.agent.recommendation.scoring import (
-    category_fit_score,
-    infer_target_category,
-)
+from adapters.outbound.agent.recommendation.ports.analysis_port import LLMAnalysisClient, WebSearchClient
+from adapters.outbound.agent.recommendation.logic import scoring
 
 _SENSITIVE_KEYWORDS = (
     "다이어트", "건강기능식품", "체중감량", "의료", "병원", "시술", "금융", "투자", "주류", "의약",
@@ -310,8 +307,8 @@ class FakeLLMAnalysisClient(LLMAnalysisClient):
     """카테고리 적합도/키워드로 결정론적 분석값을 만드는 Fake."""
 
     def analyze_tone(self, profile, campaign) -> dict:
-        target = infer_target_category(campaign["product"], campaign["brand"])
-        cat_fit = category_fit_score(profile, target)
+        target = scoring.infer_target_category(campaign["product"], campaign["brand"])
+        cat_fit = scoring.category_fit_score(profile, target)
         has_tone = bool(campaign.get("brand_tone"))
         tms = round(min(1.0, 0.5 + 0.4 * cat_fit + (0.05 if has_tone else 0.0)), 3)
         return {
@@ -325,8 +322,8 @@ class FakeLLMAnalysisClient(LLMAnalysisClient):
         }
 
     def analyze_creative(self, profile, campaign) -> dict:
-        target = infer_target_category(campaign["product"], campaign["brand"])
-        cat_fit = category_fit_score(profile, target)
+        target = scoring.infer_target_category(campaign["product"], campaign["brand"])
+        cat_fit = scoring.category_fit_score(profile, target)
         return {
             "ad_expression_style": "혼합형",
             "ad_caption_tone": "진정성 후기형",
