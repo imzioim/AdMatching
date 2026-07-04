@@ -11,7 +11,7 @@ LangChain `deepagents.create_deep_agent`를 사용하여:
 
 from typing import Optional
 
-from deepagents import create_deep_agent
+from deepagents import create_deep_agent, SubAgent
 
 from adapters.outbound.agent.tools.search_tools import (
     create_search_by_category_tool,
@@ -112,7 +112,7 @@ class AgentFactory:
         ]
 
         # 5. Sub-agent 정의 (도구군 기준 3개)
-        subagents = [
+        subagents: list[SubAgent] = [
             {
                 "name": "search-agent",
                 "description": (
