@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Optional
 
 from adapters.outbound.agent.agent_factory import AgentFactory
+from adapters.outbound.agent.supervisor.supervisor_factory import SupervisorFactory
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
 
 
@@ -15,9 +16,19 @@ from application.ports.outbound.influencer_repository_port import InfluencerRepo
 class AgentInput:
     """에이전트 입력 DTO."""
 
+    # 필수
     ad_concept: str
     ad_item: str
     advertiser: str
+    ad_goal: str = ""
+    priority_factors: List[str] = field(default_factory=list)
+    # 선택
+    budget_max: Optional[int] = None
+    min_followers: Optional[int] = None
+    max_followers: Optional[int] = None
+    content_format: List[str] = field(default_factory=list)
+    post_duration: str = ""
+    exclude_types: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -52,6 +63,7 @@ class AgentService:
         model: Optional[str] = None,
         base_url: Optional[str] = None,
         langfuse_enabled: bool = False,
+        use_supervisor: bool = True,
     ):
         self.influencer_repo = influencer_repo
         self.provider = provider
@@ -59,6 +71,7 @@ class AgentService:
         self.model = model
         self.base_url = base_url
         self.langfuse_enabled = langfuse_enabled
+        self.use_supervisor = use_supervisor
         self._agent = None
         self._langfuse_handler = None
 
@@ -80,15 +93,22 @@ class AgentService:
 
     @property
     def agent(self):
-        # ad_post_repo는 주입하지 않음 → 광고 이력 도구 비활성화
         if self._agent is None:
-            self._agent = AgentFactory.create_agent(
-                provider=self.provider,
-                influencer_repo=self.influencer_repo,
-                api_key=self.api_key,
-                model=self.model,
-                base_url=self.base_url,
-            )
+            if self.use_supervisor:
+                self._agent = SupervisorFactory.create_supervisor(
+                    provider=self.provider,
+                    api_key=self.api_key,
+                    model=self.model,
+                    base_url=self.base_url,
+                )
+            else:
+                self._agent = AgentFactory.create_agent(
+                    provider=self.provider,
+                    influencer_repo=self.influencer_repo,
+                    api_key=self.api_key,
+                    model=self.model,
+                    base_url=self.base_url,
+                )
         return self._agent
 
     def _build_invoke_config(self) -> Dict[str, Any]:
@@ -120,16 +140,27 @@ class AgentService:
         # 메인 agent의 tool_calls + sub-agent 호출(task)을 단일 흐름으로 정리
         cleaned_steps = self._extract_steps(messages)
 
-        # 마지막 일반 AI 메시지를 최종 답변으로 사용
+        # respond_to_user 툴 결과를 최종 답변으로 사용
         final_answer = ""
         for msg in reversed(messages):
             if (
-                getattr(msg, "type", None) == "ai"
-                and msg.content
-                and not getattr(msg, "tool_calls", None)
+                getattr(msg, "type", None) == "tool"
+                and getattr(msg, "name", None) == "respond_to_user"
             ):
-                final_answer = msg.content if isinstance(msg.content, str) else str(msg.content)
+                content = msg.content
+                final_answer = content if isinstance(content, str) else str(content)
                 break
+
+        # fallback: 마지막 일반 AI 메시지
+        if not final_answer:
+            for msg in reversed(messages):
+                if (
+                    getattr(msg, "type", None) == "ai"
+                    and msg.content
+                    and not getattr(msg, "tool_calls", None)
+                ):
+                    final_answer = msg.content if isinstance(msg.content, str) else str(msg.content)
+                    break
 
         # 최종 답변이 비어 있고 /recommendation.md가 있으면 그것을 답변으로 사용
         if not final_answer and "/recommendation.md" in files:
@@ -184,9 +215,6 @@ class AgentService:
         input_text = self._format_input(agent_input)
         last_state: Dict[str, Any] = {}
         try:
-            # subgraphs=True: sub-agent(task 서브그래프)가 방출한 custom 이벤트는
-            # 루트 스트림으로 자동 전파되지 않으므로 반드시 필요. 각 항목은
-            # (namespace, mode, chunk) 3-튜플이며, 루트 state는 namespace == () 에서만 잡는다.
             for namespace, mode, chunk in self.agent.stream(
                 {"messages": [("user", input_text)]},
                 config=self._build_invoke_config(),
@@ -236,14 +264,29 @@ class AgentService:
 
     def _format_input(self, agent_input: AgentInput) -> str:
         """에이전트 입력 포맷팅."""
-        return f"""다음 광고에 적합한 인플루언서를 찾아 추천해주세요.
-
+        priority_str = ", ".join(agent_input.priority_factors) if agent_input.priority_factors else "없음"
+        exclude_str = ", ".join(agent_input.exclude_types) if agent_input.exclude_types else "없음"
+        follower_str = (
+            f"{agent_input.min_followers:,} ~ {agent_input.max_followers:,}"
+            if agent_input.min_followers and agent_input.max_followers
+            else f"{agent_input.min_followers:,}+" if agent_input.min_followers
+            else "상관없음"
+        )
+        return f"""## 필수 입력
 광고 컨셉: {agent_input.ad_concept}
-광고 아이템: {agent_input.ad_item}
+광고 제품/서비스: {agent_input.ad_item}
 광고주: {agent_input.advertiser}
+광고 목표: {agent_input.ad_goal}
+우선 고려 요소: {priority_str}
 
-지시:
-1. write_todos로 작업 계획을 먼저 수립하세요.
-2. search-agent → detail-agent → scoring-agent 순서로 task 도구를 사용해 위임하세요.
-3. 최종 추천서는 write_file("/recommendation.md", ...)으로 저장한 뒤 사용자에게 한국어 마크다운으로 반환하세요.
-4. 상위 5명을 각각의 추천 이유와 함께 제시하세요."""
+## 구조화 입력 (parse_ad_request에 그대로 전달)
+budget_max: {agent_input.budget_max}
+priority_factors: {agent_input.priority_factors}
+ad_goal: {agent_input.ad_goal}
+content_format: {agent_input.content_format or ["피드"]}
+post_duration: {agent_input.post_duration or "1개월"}
+exclude_types: {agent_input.exclude_types}
+
+## 참고 정보
+선호 팔로워 규모: {follower_str} (참고용, 추천 에이전트에 직접 반영되지 않음)
+제외할 인플루언서 유형: {exclude_str}"""
