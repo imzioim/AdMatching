@@ -5,11 +5,16 @@ LangGraph state에서 messages / todos / files를 추출하여 DTO로 반환합�
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional
 
 from adapters.outbound.agent.agent_factory import AgentFactory
 from adapters.outbound.agent.supervisor.supervisor_factory import SupervisorFactory
 from application.ports.outbound.influencer_repository_port import InfluencerRepositoryPort
+
+if TYPE_CHECKING:
+    from adapters.outbound.agent.recommendation.ports.repository_port import (
+        RecommendationRepositoryPort,
+    )
 
 
 @dataclass
@@ -24,6 +29,7 @@ class AgentInput:
     priority_factors: List[str] = field(default_factory=list)
     # 선택
     budget_max: Optional[int] = None
+    budget: str = ""  # 예산 구간 라벨(BudgetRange). budget_max(int)보다 우선 — 무손실 경로
     min_followers: Optional[int] = None
     max_followers: Optional[int] = None
     content_format: List[str] = field(default_factory=list)
@@ -64,8 +70,10 @@ class AgentService:
         base_url: Optional[str] = None,
         langfuse_enabled: bool = False,
         use_supervisor: bool = True,
+        recommendation_repo: Optional["RecommendationRepositoryPort"] = None,
     ):
         self.influencer_repo = influencer_repo
+        self.recommendation_repo = recommendation_repo
         self.provider = provider
         self.api_key = api_key
         self.model = model
@@ -100,6 +108,7 @@ class AgentService:
                     api_key=self.api_key,
                     model=self.model,
                     base_url=self.base_url,
+                    recommendation_repo=self.recommendation_repo,
                 )
             else:
                 self._agent = AgentFactory.create_agent(
@@ -280,6 +289,7 @@ class AgentService:
 우선 고려 요소: {priority_str}
 
 ## 구조화 입력 (parse_ad_request에 그대로 전달)
+budget: {agent_input.budget}
 budget_max: {agent_input.budget_max}
 priority_factors: {agent_input.priority_factors}
 ad_goal: {agent_input.ad_goal}

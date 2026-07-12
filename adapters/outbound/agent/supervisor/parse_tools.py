@@ -106,6 +106,7 @@ def create_parse_ad_request_tool(llm: Any):
         ad_goal: str = "",
         priority_factors: list[str] = None,
         budget_max: int = None,
+        budget: str = "",
         content_format: list[str] = None,
         post_duration: str = "",
         exclude_types: list[str] = None,
@@ -120,6 +121,7 @@ def create_parse_ad_request_tool(llm: Any):
             ad_goal: 광고 목표 (객관식 선택값)
             priority_factors: 우선 고려 요소 목록 (객관식 선택값)
             budget_max: 최대 예산 (원, 숫자)
+            budget: 예산 구간 라벨(예: "10만~50만원"). 있으면 추천 쪽에서 budget_max보다 우선(무손실)
             content_format: 콘텐츠 형식 (피드/릴스/스토리, 기본값: 피드)
             post_duration: 계약 기간 (1개월/3개월/6개월/1년, 기본값: 1개월)
             exclude_types: 제외할 인플루언서 유형 목록
@@ -149,6 +151,7 @@ def create_parse_ad_request_tool(llm: Any):
                 "content_tone": result.content_tone,
                 # 패스스루 (원본 그대로 반환)
                 "budget_max": budget_max,
+                "budget": budget,
                 "priority_factors": priority_factors or [],
                 "ad_goal": ad_goal,
                 "content_format": content_format or ["피드"],

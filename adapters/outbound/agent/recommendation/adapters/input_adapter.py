@@ -8,13 +8,20 @@ ad_goal/priority_factors 5개로, CampaignInput '필수 5개' 계약과 대응�
 체커가 잡는다).
 """
 
-from typing import Optional, Required, TypedDict, cast
+from typing import Optional, Required, TypedDict, cast, get_args
 
 from adapters.outbound.agent.recommendation.logic.schema import (
+    AdGoal,
+    BudgetRange,
     CampaignInput,
     ContentFormat,
     PostDuration,
 )
+
+# budget 라벨(문자열)이 유효한 BudgetRange인지 런타임 검증용.
+_VALID_BUDGETS = frozenset(get_args(BudgetRange))
+# ad_goal이 유효한 AdGoal인지 런타임 검증용.
+_VALID_AD_GOALS = frozenset(get_args(AdGoal))
 
 
 class RecommendationRequest(TypedDict, total=False):
@@ -33,6 +40,7 @@ class RecommendationRequest(TypedDict, total=False):
     target_categories: list[str]
     preferred_platforms: list[str]
     budget_max: Optional[int]  # 원(KRW) — 없으면 '아직 정해지지 않음'
+    budget: Optional[BudgetRange]  # 예산 구간 라벨. 있으면 budget_max보다 우선(무손실 경로)
     min_followers: Optional[int]
     max_followers: Optional[int]
     # 추천 sub-agent 요청 항목 (협의 중 — 없으면 무시)
@@ -76,6 +84,29 @@ def _won_to_budget_bucket(won: Optional[int]) -> str:
     if won <= 10_000_000:
         return "500만~1000만원"
     return "1000만원 이상"
+
+
+def _resolve_budget(req: RecommendationRequest) -> str:
+    """예산 구간 결정 — 유효한 라벨(budget)이 오면 그대로 사용(무손실),
+    없으면 budget_max(원)를 구간으로 변환(경계값 손실 가능).
+
+    supervisor UI가 라벨 문자열을 그대로 넘기면 int→구간 라운드트립 손실이 사라진다.
+    현재는 budget_max(int)가 기본 경로라 int 폴백을 유지한다.
+    """
+    label = req.get("budget")
+    if label is not None and label in _VALID_BUDGETS:
+        return label
+    return _won_to_budget_bucket(req.get("budget_max"))
+
+
+def _resolve_ad_goal(goal: str) -> str:
+    """ad_goal을 유효한 AdGoal로 정규화 — 미매칭 시 '잘 모르겠어요'(균형)로 방어.
+
+    UI에서 '기타(직접 입력)'를 제거해 정상 경로에선 항상 유효하지만, supervisor가
+    예상 밖 값을 보내도 조용한 오작동 대신 균형 처리로 떨어지게 한다. (scoring의
+    _ad_goal_score도 미매칭을 균형 평균으로 처리하므로 동작은 동일, 타입만 정직해짐)
+    """
+    return goal if goal in _VALID_AD_GOALS else "잘 모르겠어요"
 
 
 def _build_product_text(req: RecommendationRequest) -> str:
@@ -124,8 +155,8 @@ def map_input(req: RecommendationRequest) -> CampaignInput:
         "ad_concept": req["ad_concept"],
         "product": _build_product_text(req),
         "brand": req["advertiser"],
-        "budget": _won_to_budget_bucket(req.get("budget_max")),
-        "ad_goal": req["ad_goal"],
+        "budget": _resolve_budget(req),
+        "ad_goal": _resolve_ad_goal(req["ad_goal"]),
         "priority_factors": list(req["priority_factors"]),
         "content_format": _normalize_content_format(req.get("content_format")),
         "post_duration": req.get("post_duration") or None,  # 스토리 전용 "" → None

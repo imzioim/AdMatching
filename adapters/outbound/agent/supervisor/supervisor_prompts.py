@@ -55,7 +55,7 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 아래 값을 반드시 함께 전달하세요.
 
 - `ad_concept`, `ad_item`, `advertiser` — 자연어 입력 (LLM이 분석)
-- `ad_goal`, `priority_factors`, `budget_max` — 구조화 입력 (그대로 결과에 포함됨)
+- `ad_goal`, `priority_factors`, `budget`, `budget_max` — 구조화 입력 (그대로 결과에 포함됨)
 
 결과 JSON에 LLM 추출값과 구조화 값이 모두 포함되므로, 이후 단계에서 원본 입력을 다시 참조할 필요가 없습니다.
 
@@ -77,7 +77,7 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 원본 입력을 다시 읽지 마세요. 결과 JSON에 필요한 모든 값이 포함되어 있습니다.
 
 - 필수: `target_categories`, `preferred_platforms`
-- 선택: `budget_max`, `priority_factors`, `ad_goal`, `target_audience`, `ad_themes`, `content_tone`, `content_format`, `post_duration`, `exclude_types`
+- 선택: `budget`, `budget_max`, `priority_factors`, `ad_goal`, `target_audience`, `ad_themes`, `content_tone`, `content_format`, `post_duration`, `exclude_types`
 
 ※ 팔로워 범위는 별도로 전달하지 않습니다. 예산이 팔로워 상한을 자동 결정합니다.
 

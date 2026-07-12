@@ -88,7 +88,6 @@ def main():
         "이벤트 참여를 늘리고 싶어요",
         "브랜드 SNS 팔로워를 늘리고 싶어요",
         "잘 모르겠어요",
-        "기타 (직접 입력)",
     ]
 
     PRIORITY_FACTOR_OPTIONS = [
@@ -172,14 +171,6 @@ def main():
         placeholder="광고 목표를 선택해주세요",
         help="이번 광고 캠페인을 통해 달성하려는 목표를 선택해주세요.",
     )
-    if ad_goal_select == "기타 (직접 입력)":
-        ad_goal_custom = st.text_input(
-            "광고 목표 직접 입력",
-            placeholder="달성하고 싶은 목표를 입력해주세요",
-        )
-    else:
-        ad_goal_custom = ""
-
     priority_factors = st.multiselect(
         "우선 고려 요소 * (최대 3개)",
         PRIORITY_FACTOR_OPTIONS,
@@ -233,14 +224,11 @@ def main():
         if not ad_goal_select:
             st.error("광고 목표를 선택해주세요.")
             return
-        if ad_goal_select == "기타 (직접 입력)" and not ad_goal_custom.strip():
-            st.error("광고 목표를 직접 입력해주세요.")
-            return
         if not priority_factors:
             st.error("우선 고려 요소를 1개 이상 선택해주세요.")
             return
 
-        ad_goal = ad_goal_custom.strip() if ad_goal_select == "기타 (직접 입력)" else ad_goal_select
+        ad_goal = ad_goal_select
         budget_max = BUDGET_OPTIONS[budget_label]
         min_followers, max_followers = FOLLOWER_TIER_OPTIONS[follower_label]
         post_duration_val = "" if only_story else post_duration
@@ -252,6 +240,7 @@ def main():
             ad_goal=ad_goal,
             priority_factors=priority_factors,
             budget_max=budget_max,
+            budget=budget_label,
             min_followers=min_followers,
             max_followers=max_followers,
             content_format=content_format,
