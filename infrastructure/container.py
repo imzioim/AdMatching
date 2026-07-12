@@ -1,5 +1,5 @@
 import os
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from config.settings import Settings
 from llama_index.core import Settings as LlamaSettings
@@ -23,6 +23,12 @@ from adapters.outbound.persistence.llamaindex.collected_ad_index import (
     CollectedAdIndex,
 )
 from application.services.agent_service import AgentService
+
+if TYPE_CHECKING:
+    # 추천 포트는 타입힌트 전용(런타임은 recommendation_repository 안에서 lazy import).
+    from adapters.outbound.agent.recommendation.ports.repository_port import (
+        RecommendationRepositoryPort,
+    )
 
 
 class Container:
@@ -95,6 +101,19 @@ class Container:
     def influencer_repository(self) -> InfluencerRepositoryPort:
         """인플루언서 리포지토리 (Neo4j)"""
         return Neo4jInfluencerRepository(self.neo4j_database)
+
+    def recommendation_repository(self) -> "RecommendationRepositoryPort":
+        """추천 파이프라인용 인플루언서 조회 포트 (RecommendationRepositoryPort).
+
+        현재는 InMemory mock(더미 13명)으로 동작한다. Neo4j에 InfluencerProfile 필드
+        (게시일·광고지표·평판 등)가 채워지면, influencer_repository()처럼 여기서
+        Neo4jRecommendationRepository 분기를 추가하면 된다(호출부는 그대로).
+        """
+        from adapters.outbound.agent.recommendation.adapters.mocks import (
+            InMemoryRecommendationRepository,
+        )
+
+        return InMemoryRecommendationRepository()
 
     # ===== Neo4j =====
 

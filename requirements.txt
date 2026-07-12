@@ -14,7 +14,8 @@ langchain-ollama>=0.2.0
 langchain-core>=0.3.0
 
 # Deep Agents (Planning + Sub-agents + Virtual File System)
-deepagents>=0.0.5
+# 0.6.x = create_deep_agent 신형 API(system_prompt/subagents/state_schema 등). langchain 1.x 필요.
+deepagents>=0.6.12
 
 # LlamaIndex
 llama-index-core>=0.11.0

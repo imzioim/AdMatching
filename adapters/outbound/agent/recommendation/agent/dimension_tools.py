@@ -1,0 +1,457 @@
+"""추천 에이전트 차원(dimension) tool들 — VFS 직접 read/write.
+
+데이터 공유 = VFS 파일 (StateBackend):
+    build_candidate_pool   → /candidates.json     (전제: 후보풀)
+    score_fit              → /scores_fit.json      
+    check_hard_exclusions  → /excluded.json        
+    evaluate_budget_fit    → /scores_budget.json   
+    evaluate_quantitative  → /scores_quant.json    
+    evaluate_brand_fit     → /scores_brandfit.json  
+    rank_and_shortlist     → /recommendation.json  
+
+설계 원칙
+---------
+- 각 tool은 무거운 계산을 직접 하고 LLM엔 "요약 한 줄"만 반환한다(벌크 데이터는 VFS).
+- `StateBackend()`는 그래프 실행 중 공용 `files` 채널에 접근한다(스모크 테스트로 검증).
+- 기존 로직(tool_helpers.py / scoring.py)을 그대로 재사용한다.
+- repo·brief는 build_recommendation_tools(...)에서 클로저로 바인딩한다.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from deepagents.backends import StateBackend
+from langchain_core.tools import tool
+
+from adapters.outbound.agent.recommendation.ports.analysis_port import LLMAnalysisClient
+from adapters.outbound.agent.recommendation.logic.tool_helpers import (
+    REFERENCE_TODAY,
+    SMALL_BUDGETS,
+    assign_budget_groups,
+    final_score,
+    passes_activity,
+    safe,
+    target_n,
+)
+from adapters.outbound.agent.recommendation.ports.repository_port import RecommendationRepositoryPort
+from adapters.outbound.agent.recommendation.logic import scoring
+from adapters.outbound.agent.recommendation.logic.schema import CampaignInput
+
+
+# ============================================================
+# VFS 헬퍼 (StateBackend = 공용 files 채널)
+# ============================================================
+def _read_json(path: str, default: Any = None) -> Any:
+    """VFS 파일을 읽어 JSON 파싱. 없으면 default 반환."""
+    backend = StateBackend()
+    result = backend.read(path, offset=0, limit=1_000_000)
+    if result.error or result.file_data is None:
+        return default
+    return json.loads(result.file_data["content"])
+
+
+def _write_json(path: str, data: Any) -> None:
+    """data를 컴팩트 JSON으로 VFS에 저장(이미 있으면 덮어쓰기)."""
+    backend = StateBackend()
+    content = json.dumps(data, ensure_ascii=False)
+    existing = backend.read(path)
+    if existing.error or existing.file_data is None:
+        backend.write(path, content)
+    else:  # 재호출 대비: 기존 내용을 새 내용으로 교체
+        backend.edit(path, existing.file_data["content"], content)
+
+
+# ============================================================
+# 차원 tool 빌더 (repo·brief 클로저 바인딩)
+# ============================================================
+def build_recommendation_tools(
+    repo: RecommendationRepositoryPort,
+    brief: CampaignInput,
+    llm_client: LLMAnalysisClient,
+) -> list:
+    """repo·brief·llm_client를 클로저로 묶은 차원 tool 목록을 만든다."""
+
+    # [필수 최초] 활동·예산 1차 필터 + 적합도 점수로 후보 풀 생성 → /candidates.json
+    @tool
+    def build_candidate_pool() -> str:
+        """[전제 단계] 후보 인플루언서 풀을 만들어 /candidates.json에 저장한다.
+
+        활동 점검(비공개·비활동·최근 90일 미게시 제외) → 예산 1차 컷(budget_outlier 제거)
+        → 캠페인 적합도 기반 점수 산출 → 상위 N명(예산 300만 미만 30 / 그 외 100) 추출.
+        다른 평가 도구를 호출하기 전에 반드시 가장 먼저 실행해야 한다.
+        """
+        all_profiles = repo.get_all_influencers()
+        total = repo.count_all()
+
+        # 1) 계정 활동 상태 점검
+        active = [p for p in all_profiles if passes_activity(p, REFERENCE_TODAY)]
+
+        # 2) 예산 1차 컷 (budget_outlier 제거)
+        pool: list[tuple] = []
+        for p in active:
+            bs = scoring.classify_budget_status(
+                p.follower_count,
+                brief["budget"],
+                brief.get("content_format"),
+                brief.get("post_duration"),
+            )
+            if bs != "budget_outlier":
+                pool.append((p, bs))
+
+        # 3) 적합도 점수 + 내림차순 정렬 → 4) 상위 N명
+        candidates = scoring.compute_base_scores(pool, brief)
+        candidates.sort(key=lambda c: c["base_score"], reverse=True)
+        top = candidates[: target_n(brief["budget"])]
+
+        _write_json("/candidates.json", top)
+        # rank의 removed_breakdown 집계용 (활동/예산 단계 제거 수)
+        _write_json("/filter_counts.json", {
+            "total_db": total,
+            "passed_activity": len(active),
+            "passed_budget": len(pool),
+            "extracted_n": len(top),
+        })
+        return (
+            f"후보풀 생성 완료 → /candidates.json ({len(top)}명). "
+            f"전체 {total} → 활동통과 {len(active)} → 예산통과 {len(pool)} → 상위 {len(top)} 추출."
+        )
+
+    # [정량] 참여율·광고비율·광고피로도·성과안정성 + 경고 플래그 계산 → /scores_quant.json
+    @tool
+    def evaluate_quantitative() -> str:
+        """[정량 평가] 후보들의 정량 지표(참여율·광고비율·광고피로도·성과안정성)와
+        경고 플래그를 계산해 /scores_quant.json에 저장한다.
+
+        /candidates.json이 먼저 존재해야 한다(후보별 influencer_id 기준).
+        후보를 제거하지 않으며, 점수/경고만 부여한다.
+        """
+        # 1) 후보풀 로드 (전제: build_candidate_pool 선행)
+        pool = _read_json("/candidates.json", default=[])
+        if not pool:
+            return "후보풀이 비어 있습니다. 먼저 build_candidate_pool을 실행하세요."
+
+        # 2) 후보 id로 프로필 일괄 조회
+        ids = [c["influencer_id"] for c in pool]
+        profiles = {p.influencer_id: p for p in repo.get_by_ids(ids)}
+        content_format = brief.get("content_format")
+
+        # 3) 후보별 정량 지표 + 경고 플래그 계산 (후보 제거는 하지 않음)
+        scores: dict = {}
+        for c in pool:
+            p = profiles.get(c["influencer_id"])
+            if p is None:
+                continue
+            metrics = scoring.compute_quantitative_metrics(p)              # 참여율·광고비율·피로도·안정성
+            warnings = scoring.detect_warnings(p, metrics, content_format)  # 임계값 초과 항목 경고
+            scores[c["influencer_id"]] = {
+                "metrics": metrics,
+                "warnings": warnings,
+                "warning_count": len(warnings),
+            }
+
+        # 4) VFS 저장 + 요약 한 줄 반환 (벌크 데이터는 파일로만)
+        _write_json("/scores_quant.json", scores)
+        total_warn = sum(s["warning_count"] for s in scores.values())
+        return f"정량 평가 완료 → /scores_quant.json ({len(scores)}명, 경고 총 {total_warn}건)"
+
+    # [예산] 후보별 추정 단가·예산 적합 상태(적합/협의가능/초과) 계산 → /scores_budget.json
+    @tool
+    def evaluate_budget_fit() -> str:
+        """[예산 적합도] 후보별 추정 단가와 예산 적합 상태(budget_fit / 협의가능 / 초과)를
+        계산해 /scores_budget.json에 저장한다.
+
+        /candidates.json이 먼저 존재해야 한다. 후보를 제거하지 않으며 예산 정보만 부여한다.
+        """
+        # 1) 후보풀 로드 (전제: build_candidate_pool 선행)
+        pool = _read_json("/candidates.json", default=[])
+        if not pool:
+            return "후보풀이 비어 있습니다. 먼저 build_candidate_pool을 실행하세요."
+
+        # 2) 프로필 조회 + 단가/예산 계산에 필요한 캠페인 조건 준비
+        ids = [c["influencer_id"] for c in pool]
+        profiles = {p.influencer_id: p for p in repo.get_by_ids(ids)}
+        content_format = brief.get("content_format")
+        post_duration = brief.get("post_duration")
+        max_won = scoring.budget_max_won(brief["budget"])  # 예산 상한(원), 미정이면 None
+
+        # 3) 후보별 추정 단가 → 협상 가능 여부 판정 → 예산 적합 정보 구성
+        scores: dict = {}
+        fit_count = 0
+        for c in pool:
+            p = profiles.get(c["influencer_id"])
+            if p is None:
+                continue
+            est = scoring.estimate_cost(p, content_format, post_duration)
+            # 예산 초과지만 최대예산×1.2 이내면 '협상 가능' 후보로 표시(즉시 탈락 아님)
+            negotiation_flag = bool(
+                max_won is not None
+                and est.final_cost > max_won
+                and est.final_cost <= max_won * scoring.NEGOTIABLE_RATIO
+            )
+            scores[c["influencer_id"]] = scoring.build_estimated_cost(
+                p, content_format, post_duration,
+                c["budget_status"], negotiation_flag, max_won,
+            )
+            if scores[c["influencer_id"]]["budget_fit"]["status"] == "budget_fit":
+                fit_count += 1  # 예산 딱 맞는 후보 집계(요약용)
+
+        # 4) VFS 저장 + 요약 (budget_fit 인원 포함)
+        _write_json("/scores_budget.json", scores)
+        return f"예산 적합도 평가 완료 → /scores_budget.json ({len(scores)}명, budget_fit {fit_count}명)"
+
+    # [하드필터] 결격 후보(선정적·평판 danger·경쟁사 이력) 표시 → /excluded.json (점수 아님)
+    @tool
+    def check_hard_exclusions() -> str:
+        """[하드 필터] 결격 후보를 가려내 /excluded.json에 저장한다.
+
+        제거 사유: ① 콘텐츠 플래그(선정적/자극적), ② 평판 danger(심각한 논란),
+        ③ 경쟁사 광고 이력(brief의 exclude_types에 해당 항목이 있을 때만).
+        /candidates.json이 먼저 존재해야 한다. 점수가 아니라 '제외 대상'만 표시한다.
+        """
+        # 1) 후보풀 로드 (전제: build_candidate_pool 선행)
+        pool = _read_json("/candidates.json", default=[])
+        if not pool:
+            return "후보풀이 비어 있습니다. 먼저 build_candidate_pool을 실행하세요."
+
+        # 2) 프로필 조회 + 경쟁사 이력 검사 여부(광고주가 해당 exclude_type 골랐을 때만)
+        ids = [c["influencer_id"] for c in pool]
+        profiles = {p.influencer_id: p for p in repo.get_by_ids(ids)}
+        exclude = set(brief.get("exclude_types") or [])
+        check_competitor = "최근 경쟁사 광고 이력이 있는 계정" in exclude
+
+        # 3) 후보별 결격 사유 판정 (우선순위: 콘텐츠 플래그 → 평판 danger → 경쟁사 이력)
+        excluded: list = []
+        for c in pool:
+            p = profiles.get(c["influencer_id"])
+            if p is None:
+                continue
+            reason = detail = None
+            if p.content_flag:
+                reason, detail = "content_flag", "선정적/자극적 콘텐츠 비중이 높은 계정"
+            elif p.reputation_flag == "danger":
+                reason, detail = "reputation_danger", "심각한 논란 이력 확인"
+            elif check_competitor and scoring.detect_competitor(p, brief["brand"]):
+                reason, detail = "competitor_detected", "경쟁사 협업 이력"
+            if reason:  # 하나라도 걸리면 제외 목록에 추가
+                excluded.append({
+                    "influencer_id": c["influencer_id"],
+                    "screen_name": c["screen_name"],
+                    "reason": reason,
+                    "detail": detail,
+                })
+
+        # 4) 제외 목록 저장 + 요약 (점수가 아니라 '제외 대상'만 표시)
+        _write_json("/excluded.json", excluded)
+        return f"하드 필터 완료 → /excluded.json (제외 {len(excluded)}명 / 전체 {len(pool)}명)"
+
+    # [브랜드적합·LLM] 톤·크리에이티브를 LLM으로 분석해 적합도 산출 → /scores_brandfit.json
+    @tool
+    def evaluate_brand_fit() -> str:
+        """[브랜드 적합도·LLM] 후보별 톤·크리에이티브를 LLM으로 분석해 브랜드 적합도를
+        평가하고 /scores_brandfit.json에 저장한다.
+
+        /candidates.json이 먼저 존재해야 한다. 후보를 제거하지 않으며 적합도 점수·판정만
+        부여한다(LLM 실패 시 중립값 0.5로 후보 유지).
+        """
+        # 1) 후보풀 로드 (전제: build_candidate_pool 선행)
+        pool = _read_json("/candidates.json", default=[])
+        if not pool:
+            return "후보풀이 비어 있습니다. 먼저 build_candidate_pool을 실행하세요."
+
+        # 2) 후보 id로 프로필 일괄 조회
+        ids = [c["influencer_id"] for c in pool]
+        profiles = {p.influencer_id: p for p in repo.get_by_ids(ids)}
+
+        # 3) 후보별 톤·크리에이티브를 LLM으로 분석 → 브랜드 적합도 집계
+        scores: dict = {}
+        fit_count = 0
+        for c in pool:
+            p = profiles.get(c["influencer_id"])
+            if p is None:
+                continue
+            # lambda p=p: None 가드(위)로 좁힌 타입을 클로저 안에서도 유지 + 루프 변수 늦은 바인딩 방지
+            #   (LLM 호출 실패 시 safe()가 중립값 0.5 결과로 대체 → 후보 유지)
+            tone = safe(lambda p=p: llm_client.analyze_tone(p, brief), scoring.neutral_tone_analysis())
+            creative = safe(lambda p=p: llm_client.analyze_creative(p, brief), scoring.neutral_creative_analysis())
+            brand_fit = scoring.aggregate_brand_fit(tone, creative)  # 톤5:크리에이티브5 → 적합/보통/부적합
+            scores[c["influencer_id"]] = {
+                "tone_analysis": tone,
+                "creative_analysis": creative,
+                "brand_fit": brand_fit,
+            }
+            if brand_fit["judgment"] == "적합":
+                fit_count += 1
+
+        # 4) VFS 저장 + 요약 (적합 판정 인원 포함)
+        _write_json("/scores_brandfit.json", scores)
+        return f"브랜드 적합도 평가 완료 → /scores_brandfit.json ({len(scores)}명, 적합 {fit_count}명)"
+
+    # [최종·마지막] 모든 차원 점수 결합·랭킹 + waitlist·meta 생성 → /recommendation.json
+    @tool
+    def rank_and_shortlist() -> str:
+        """[최종 결합·마지막] 모든 차원 점수를 합쳐 최종 추천을 확정해 /recommendation.json에 저장한다.
+
+        읽기: /candidates.json · /scores_quant.json · /scores_budget.json ·
+        /scores_brandfit.json · /scores_safety.json(없으면 brand_safety=0.5 중립) ·
+        /excluded.json · /filter_counts.json.
+        final_score = base×0.5 + brand_fit×0.3 + (1−safety)×0.2 − 경고감점.
+        하드제외 후보를 빼고 랭킹 → 상위 N(예산 300만 미만 3 / 그 외 예산그룹별 9) →
+        waitlist(tier1 순위밖 / tier2 제외후보) + meta(removed_breakdown).
+        모든 평가 도구를 먼저 실행한 뒤 가장 마지막에 호출한다.
+        """
+        # 1) 후보풀 로드 (전제: build_candidate_pool 선행)
+        pool = _read_json("/candidates.json", default=[])
+        if not pool:
+            return "후보풀이 비어 있습니다. 먼저 build_candidate_pool을 실행하세요."
+
+        # 2) 각 차원 점수 파일 로드 (미실행 도구는 기본값 — safety 없으면 중립 0.5로 처리)
+        quant = _read_json("/scores_quant.json", default={})
+        budget = _read_json("/scores_budget.json", default={})
+        brandfit = _read_json("/scores_brandfit.json", default={})
+        safety = _read_json("/scores_safety.json", default={})  # 없으면 {} → 중립 0.5
+        excluded = _read_json("/excluded.json", default=[])
+        filter_counts = _read_json("/filter_counts.json", default={})
+
+        # 3) 조회 인덱스 준비: 제외 id 집합 · id→후보 매핑 · id→프로필 매핑
+        excluded_ids = {e["influencer_id"] for e in excluded}
+        by_id = {c["influencer_id"]: c for c in pool}
+        profiles = {p.influencer_id: p for p in repo.get_by_ids(list(by_id))}
+
+        # 후보 1명의 여러 차원 점수를 한 dict로 합치는 헬퍼 (누락 값은 중립 0.5)
+        def _info(c: dict) -> dict:
+            iid = c["influencer_id"]
+            bfit = budget.get(iid, {}).get("budget_fit", {})
+            return {
+                "influencer_id": iid,
+                "screen_name": c["screen_name"],
+                "base_score": c["base_score"],
+                "brand_fit_score": brandfit.get(iid, {}).get("brand_fit", {}).get("score", 0.5),
+                "brand_safety_score": safety.get(iid, {}).get("score", 0.5),  # 없으면 중립
+                "budget_status": bfit.get("status", c["budget_status"]),
+                "negotiation_flag": bfit.get("negotiation_flag", False),
+                "warnings": [w["flag"] for w in quant.get(iid, {}).get("warnings", [])],
+            }
+
+        # 최종 추천 레코드 1건(dict)을 조립하는 헬퍼
+        def _rec(info: dict, final: float, wc: int, wd: float, rank: int, group) -> dict:
+            return {
+                "rank": rank, "budget_group": group,
+                "influencer_id": info["influencer_id"], "screen_name": info["screen_name"],
+                "final_score": final, "base_score": info["base_score"],
+                "brand_fit_score": info["brand_fit_score"],
+                "brand_safety_score": info["brand_safety_score"],
+                "warning_count": wc, "warning_deduction": wd,
+                "budget_status": info["budget_status"], "negotiation_flag": info["negotiation_flag"],
+            }
+
+        # 4) 하드제외 후보를 빼고 후보별 최종 점수 산출 → 내림차순 정렬
+        enriched: list[tuple] = []
+        for c in pool:
+            if c["influencer_id"] in excluded_ids:
+                continue  # 하드 필터 대상은 랭킹에서 제외
+            info = _info(c)
+            wc = len(info["warnings"])
+            # final = base×0.5 + brand_fit×0.3 + (1−safety)×0.2 − 경고감점
+            final, wd = final_score(
+                info["base_score"], info["brand_fit_score"], info["brand_safety_score"], wc
+            )
+            enriched.append((info, final, wc, wd))
+        enriched.sort(key=lambda x: (x[1], x[0]["base_score"]), reverse=True)  # 최종점수, 동점 시 base_score
+
+        # 5) 추천 선발: 소액예산=단일 top3 / 그 외=예산그룹(low·mid·high)별 각 3명(총 9)
+        grouped = brief["budget"] not in SMALL_BUDGETS
+        recs: list = []
+        selected: set = set()
+        id_to_group: dict = {}
+
+        if not grouped:
+            # 단일 모드: 최종 점수 상위 3명
+            for rank, (info, final, wc, wd) in enumerate(enriched[:3], 1):
+                recs.append(_rec(info, final, wc, wd, rank, None))
+                selected.add(info["influencer_id"])
+        else:
+            # 그룹 모드: 팔로워 3분위로 그룹 배정 후 그룹별 상위 3명
+            groups, id_to_group = assign_budget_groups(enriched, profiles)
+            chosen = {g: list(groups[g][:3]) for g in ("low", "medium", "high")}
+            # 그룹별 3명이 안 차면 남은 후보(점수순)로 채워 총 9명 유지
+            picked = {it[0]["influencer_id"] for g in chosen for it in chosen[g]}
+            leftover = sorted(
+                (it for it in enriched if it[0]["influencer_id"] not in picked),
+                key=lambda x: (x[1], x[0]["base_score"]), reverse=True,
+            )
+            for g in ("low", "medium", "high"):
+                while len(chosen[g]) < 3 and leftover:
+                    chosen[g].append(leftover.pop(0))
+            for g in ("low", "medium", "high"):
+                for rank, (info, final, wc, wd) in enumerate(chosen[g], 1):
+                    recs.append(_rec(info, final, wc, wd, rank, g))
+                    selected.add(info["influencer_id"])
+
+        # 6) waitlist tier1: 통과했으나 순위 밖 (탈락 아님)
+        tier1 = [
+            {
+                "influencer_id": info["influencer_id"], "screen_name": info["screen_name"],
+                "final_score": final,
+                "budget_group": id_to_group.get(info["influencer_id"]) if grouped else None,
+                "budget_status": info["budget_status"], "negotiation_flag": info["negotiation_flag"],
+                "reason_not_selected": "그룹 내 순위 초과" if grouped else "최종 순위 초과",
+                "warnings": info["warnings"],
+            }
+            for (info, final, wc, wd) in enriched
+            if info["influencer_id"] not in selected
+        ]
+
+        # 7) waitlist tier2: 하드제외 후보 (운영자 검토용)
+        tier2 = [
+            {
+                "influencer_id": e["influencer_id"], "screen_name": e["screen_name"],
+                "base_score": by_id.get(e["influencer_id"], {}).get("base_score", 0.0),
+                "budget_status": by_id.get(e["influencer_id"], {}).get("budget_status", "budget_fit"),
+                "removal_reason": e["reason"], "removal_detail": e["detail"],
+                "operator_review_required": True, "restored": False,
+            }
+            for e in excluded
+        ]
+
+        # 8) meta + 단계별 제거 수 분해 (활동필터 / 예산컷 / 하드제외 / 순위밖)
+        total_db = filter_counts.get("total_db", len(pool))
+        passed_activity = filter_counts.get("passed_activity", len(pool))
+        passed_budget = filter_counts.get("passed_budget", len(pool))
+        activity_filtered = max(0, total_db - passed_activity)
+        budget_cut = max(0, passed_activity - passed_budget)
+        hard_excluded = len(excluded)
+        final_unselected = len(tier1)
+        total_removed = activity_filtered + budget_cut + hard_excluded + final_unselected
+
+        result = {
+            "recommendations": recs,
+            "waitlist": {"tier1": tier1, "tier2": tier2},
+            "meta": {
+                "total_candidates": total_db,
+                "total_recommended": len(recs),
+                "total_removed": total_removed,
+                "removed_breakdown": {
+                    "activity_filtered": activity_filtered,
+                    "budget_cut": budget_cut,
+                    "hard_excluded": hard_excluded,
+                    "final_unselected": final_unselected,
+                },
+            },
+        }
+        _write_json("/recommendation.json", result)
+        return (
+            f"최종 추천 확정 → /recommendation.json. 추천 {len(recs)}명 / "
+            f"대기 tier1 {len(tier1)}·tier2 {len(tier2)} / 제거 {total_removed} "
+            f"(활동{activity_filtered}·예산{budget_cut}·하드{hard_excluded}·순위밖{final_unselected})"
+        )
+
+    return [
+        build_candidate_pool,
+        evaluate_quantitative,
+        evaluate_budget_fit,
+        check_hard_exclusions,
+        evaluate_brand_fit,
+        rank_and_shortlist,
+    ]
