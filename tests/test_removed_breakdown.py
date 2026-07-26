@@ -27,7 +27,12 @@ _SMALL_BUDGET = "100만~300만원"
 
 
 class _FakeRepo(RecommendationRepositoryPort):
-    """rank가 쓰는 조회는 get_by_ids(프로필) 뿐이다."""
+    """rank_and_shortlist가 쓰는 조회는 get_by_ids(프로필) 뿐이다.
+
+    나머지 둘(get_all_influencers·count_all)은 이 테스트에서 호출되지 않지만,
+    RecommendationRepositoryPort가 ABC라 세 추상 메서드를 전부 구현해야
+    인스턴스를 만들 수 있어 함께 둔다.
+    """
 
     def __init__(self, profiles: list[InfluencerProfile]) -> None:
         self._by_id = {p.influencer_id: p for p in profiles}
