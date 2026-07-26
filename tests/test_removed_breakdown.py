@@ -7,6 +7,10 @@ supervisor의 복구 전략(expand_categories / relax_budget / exclude_types 완
 rank_and_shortlist는 VFS(StateBackend)로 데이터를 주고받는데 StateBackend는 LangGraph
 실행 컨텍스트 밖에서 RuntimeError를 낸다. 그래서 모듈의 _read_json/_write_json을
 in-memory dict로 갈아끼워 tool을 단독 호출한다(에이전트·LLM 없이 집계만 검증).
+
+커버 범위: 집계 공식(4버킷)은 모드 무관이라 단일 모드(소액 예산=상위 3명)로 검증한다.
+그룹 모드 선발(예산 300만↑ → 그룹별 3명·팔로워 3분위·백필로 9명)은 total_recommended·
+final_unselected를 좌우하는 별도 경로라 여기서 다루지 않는다(미커버 — 필요 시 별도 테스트).
 """
 
 from typing import Any, Optional
@@ -54,17 +58,21 @@ def vfs(monkeypatch) -> dict[str, Any]:
     실제 _read_json/_write_json은 JSON 직렬화를 거치지만, 여기 오가는 값은 전부
     JSON 왕복이 무손실인 구조라 파이썬 객체를 그대로 주고받아도 동치다.
     """
+    # 가짜 VFS의 실체 — 경로(예: "/candidates.json") → 파일 내용. 파일 창고 역할을 통째로 대신한다.
     files: dict[str, Any] = {}
+    # _read_json 교체: dict에서 꺼내되 없으면 default 반환(진짜 _read_json 계약과 동일).
     monkeypatch.setattr(dimension_tools, "_read_json", lambda p, default=None: files.get(p, default))
+    # _write_json 교체: files[p] = data 와 같은 일.
     monkeypatch.setattr(dimension_tools, "_write_json", lambda p, data: files.__setitem__(p, data))
     return files
 
 
+# 기본값 없는 필수 4개 필드만 채운다 — 나머지는 이 테스트와 무관해 기본값에 맡긴다.
 def _profile(i: int) -> InfluencerProfile:
     return InfluencerProfile(
         influencer_id=f"inf{i}",
         screen_name=f"@user{i}",
-        follower_count=50_000 + i,
+        follower_count=50_000 + i,  # 단일 모드라 미사용 — +i는 프로필마다 값만 유일하게 (그룹 모드였다면 팔로워로 3분위)
         category="beauty",
     )
 
