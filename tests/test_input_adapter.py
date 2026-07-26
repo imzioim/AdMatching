@@ -164,7 +164,14 @@ def test_advertiser는_brand로_매핑된다():
 
 
 def test_priority_factors는_복사되어_원본과_분리된다():
-    """호출측 리스트를 그대로 공유하면 한쪽 변경이 반대쪽으로 조용히 전파된다."""
+    """map_input은 priority_factors를 list(...)로 복사해 호출측 원본 리스트와 분리한다.
+
+    복사하지 않고 req의 리스트를 그대로 넘기면 입력·출력이 '동일한 리스트 객체'가 된다.
+    그러면 이후 파이프라인이 캠페인 쪽 priority_factors를 변형할 때 supervisor가 넘긴
+    원본 요청 객체까지 조용히 오염되고(역방향도 성립), 크래시가 없어 추적이 매우 어렵다.
+    그래서 map_input이 방어적 복사로 둘을 끊어 둔다. 아래는 결과 리스트에 값을 추가해도
+    원본(factors)이 그대로인지로 그 분리를 고정한다.
+    """
     factors = ["팔로워 수"]
     out = map_input(_req(priority_factors=factors))
     out["priority_factors"].append("참여율 (Engagement Rate)")
