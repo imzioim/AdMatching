@@ -25,6 +25,7 @@ def _req(**overrides) -> dict:
 class TestBudget:
     """예산 구간 결정 — 라벨(무손실) 우선, 없으면 budget_max(원) 폴백."""
 
+    # (라벨, 원) 두 입력을 일부러 충돌시켜 라벨이 이기는지 검증 — 둘 다 _req()에 넣는 입력값
     @pytest.mark.parametrize(
         "label, budget_max",
         [
@@ -48,6 +49,7 @@ class TestBudget:
     def test_라벨도_budget_max도_없으면_미정이다(self):
         assert map_input(_req())["budget"] == "아직 정해지지 않음"
 
+    # won(입력, 원) → expected(정답, 구간 라벨) 변환 매핑 검증 — expected는 비교 대상일 뿐 _req()에 안 넣음
     @pytest.mark.parametrize(
         "won, expected",
         [
