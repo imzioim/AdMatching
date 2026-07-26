@@ -1,0 +1,209 @@
+"""rank_and_shortlist의 meta.removed_breakdown 집계 테스트.
+
+supervisor의 복구 전략(expand_categories / relax_budget / exclude_types 완화)이 전부
+이 4개 수치로 분기한다(supervisor_prompts.py 3단계). 수치가 틀리면 크래시 없이 엉뚱한
+복구를 하거나 아무 복구도 못 하므로 통합의 급소다.
+
+rank_and_shortlist는 VFS(StateBackend)로 데이터를 주고받는데 StateBackend는 LangGraph
+실행 컨텍스트 밖에서 RuntimeError를 낸다. 그래서 모듈의 _read_json/_write_json을
+in-memory dict로 갈아끼워 tool을 단독 호출한다(에이전트·LLM 없이 집계만 검증).
+"""
+
+from typing import Any, Optional
+
+import pytest
+
+from adapters.outbound.agent.recommendation.agent import dimension_tools
+from adapters.outbound.agent.recommendation.agent.dimension_tools import (
+    build_recommendation_tools,
+)
+from adapters.outbound.agent.recommendation.logic.influencer_profile import InfluencerProfile
+from adapters.outbound.agent.recommendation.ports.repository_port import (
+    RecommendationRepositoryPort,
+)
+
+# 예산 300만 미만 = 단일 추천(top 3) 모드. 집계는 그룹 모드와 무관하므로 단순한 쪽을 쓴다.
+_SMALL_BUDGET = "100만~300만원"
+
+
+class _FakeRepo(RecommendationRepositoryPort):
+    """rank가 쓰는 조회는 get_by_ids(프로필) 뿐이다."""
+
+    def __init__(self, profiles: list[InfluencerProfile]) -> None:
+        self._by_id = {p.influencer_id: p for p in profiles}
+
+    def get_all_influencers(self) -> list[InfluencerProfile]:
+        return list(self._by_id.values())
+
+    def get_by_ids(self, influencer_ids: list[str]) -> list[InfluencerProfile]:
+        return [self._by_id[i] for i in influencer_ids if i in self._by_id]
+
+    def count_all(self) -> int:
+        return len(self._by_id)
+
+
+@pytest.fixture
+def vfs(monkeypatch) -> dict[str, Any]:
+    """dimension_tools의 VFS 입출력을 in-memory dict로 대체한다.
+
+    실제 _read_json/_write_json은 JSON 직렬화를 거치지만, 여기 오가는 값은 전부
+    JSON 왕복이 무손실인 구조라 파이썬 객체를 그대로 주고받아도 동치다.
+    """
+    files: dict[str, Any] = {}
+    monkeypatch.setattr(dimension_tools, "_read_json", lambda p, default=None: files.get(p, default))
+    monkeypatch.setattr(dimension_tools, "_write_json", lambda p, data: files.__setitem__(p, data))
+    return files
+
+
+def _profile(i: int) -> InfluencerProfile:
+    return InfluencerProfile(
+        influencer_id=f"inf{i}",
+        screen_name=f"@user{i}",
+        follower_count=50_000 + i,
+        category="beauty",
+    )
+
+
+def _candidate(i: int) -> dict:
+    """rank가 후보에서 읽는 키만 채운 최소 후보 (base_score는 i가 클수록 낮게 → 순위 결정론적)."""
+    return {
+        "influencer_id": f"inf{i}",
+        "screen_name": f"@user{i}",
+        "base_score": round(1.0 - i * 0.05, 4),
+        "budget_status": "budget_fit",
+    }
+
+
+def _excluded(i: int) -> dict:
+    return {
+        "influencer_id": f"inf{i}",
+        "screen_name": f"@user{i}",
+        "reason": "content_flag",
+        "detail": "자극적 콘텐츠",
+    }
+
+
+def _run_rank(
+    vfs: dict[str, Any],
+    *,
+    n_candidates: int,
+    filter_counts: Optional[dict] = None,
+    excluded_idx: tuple[int, ...] = (),
+    budget: str = _SMALL_BUDGET,
+) -> str:
+    """VFS를 채우고 rank_and_shortlist를 단독 호출한다. 반환은 tool의 요약 문자열."""
+    vfs["/candidates.json"] = [_candidate(i) for i in range(n_candidates)]
+    if filter_counts is not None:
+        vfs["/filter_counts.json"] = filter_counts
+    if excluded_idx:
+        vfs["/excluded.json"] = [_excluded(i) for i in excluded_idx]
+
+    repo = _FakeRepo([_profile(i) for i in range(n_candidates)])
+    brief = {"budget": budget}
+    tools = build_recommendation_tools(repo, brief, llm_client=None)  # type: ignore[arg-type]
+    rank = next(t for t in tools if t.name == "rank_and_shortlist")
+    return rank.invoke({})
+
+
+class TestBreakdown집계:
+    """활동/예산 제거 수는 /filter_counts.json에서 산술로, 하드제외·순위밖은 실제 목록 길이로."""
+
+    def test_각_단계_제거수가_정확히_집계된다(self, vfs):
+        # 전체 50 → 활동통과 40 → 예산통과 30 → 후보 10명 중 2명 하드제외
+        _run_rank(
+            vfs,
+            n_candidates=10,
+            filter_counts={"total_db": 50, "passed_activity": 40, "passed_budget": 30},
+            excluded_idx=(0, 1),
+        )
+        meta = vfs["/recommendation.json"]["meta"]
+        assert meta["removed_breakdown"] == {
+            "activity_filtered": 10,  # 50 - 40
+            "budget_cut": 10,  # 40 - 30
+            "hard_excluded": 2,  # /excluded.json 길이
+            "final_unselected": 5,  # 남은 8명 - 추천 3명
+        }
+        assert meta["total_candidates"] == 50
+        assert meta["total_recommended"] == 3
+
+    def test_total_removed는_네_항목의_합이다(self, vfs):
+        _run_rank(
+            vfs,
+            n_candidates=10,
+            filter_counts={"total_db": 50, "passed_activity": 40, "passed_budget": 30},
+            excluded_idx=(0, 1),
+        )
+        meta = vfs["/recommendation.json"]["meta"]
+        assert meta["total_removed"] == sum(meta["removed_breakdown"].values()) == 27
+
+    def test_수치가_역전돼도_음수로_새지_않는다(self, vfs):
+        """filter_counts가 깨져도(통과>전체) 음수 제거수가 supervisor에 흘러가면 안 된다."""
+        _run_rank(
+            vfs,
+            n_candidates=5,
+            filter_counts={"total_db": 3, "passed_activity": 10, "passed_budget": 20},
+        )
+        breakdown = vfs["/recommendation.json"]["meta"]["removed_breakdown"]
+        assert breakdown["activity_filtered"] == 0
+        assert breakdown["budget_cut"] == 0
+
+    def test_filter_counts가_없으면_활동_예산_제거수가_0으로_보고된다(self, vfs):
+        """build_candidate_pool이 /filter_counts.json을 안 남기면 두 수치가 조용히 0이 된다.
+
+        크래시가 없어 알아채기 어렵다. supervisor 입장에선 '아무도 안 걸러졌다'로 읽혀
+        expand_categories·relax_budget 복구가 발동하지 않는다.
+        """
+        _run_rank(vfs, n_candidates=5)  # filter_counts 없음
+        meta = vfs["/recommendation.json"]["meta"]
+        assert meta["removed_breakdown"]["activity_filtered"] == 0
+        assert meta["removed_breakdown"]["budget_cut"] == 0
+        assert meta["total_candidates"] == 5  # total_db 폴백 = 후보 수
+
+
+class Test하드제외:
+    def test_전원_하드제외면_추천이_비고_tier2로_넘어간다(self, vfs):
+        _run_rank(vfs, n_candidates=3, excluded_idx=(0, 1, 2))
+        result = vfs["/recommendation.json"]
+        assert result["recommendations"] == []
+        assert result["meta"]["removed_breakdown"]["hard_excluded"] == 3
+        assert result["meta"]["removed_breakdown"]["final_unselected"] == 0
+        assert [w["influencer_id"] for w in result["waitlist"]["tier2"]] == ["inf0", "inf1", "inf2"]
+
+    def test_추천_정원보다_후보가_적으면_순위밖은_0이다(self, vfs):
+        _run_rank(vfs, n_candidates=2)
+        meta = vfs["/recommendation.json"]["meta"]
+        assert meta["total_recommended"] == 2
+        assert meta["removed_breakdown"]["final_unselected"] == 0
+
+
+class Test후보풀이_빈_경우:
+    """전원 필터된 상황 — supervisor가 복구 원인을 판단해야 하는 바로 그 케이스."""
+
+    def test_현재는_recommendation_json을_아예_쓰지_않는다(self, vfs):
+        """활동/예산 필터로 전원 탈락하면 /candidates.json이 []가 되고, rank는 조기 반환한다.
+
+        결과적으로 removed_breakdown이 생성되지 않는다 → recommend()가 _empty_result()로
+        떨어져 supervisor는 모든 수치가 0인 breakdown을 받는다(아래 xfail 참고).
+        """
+        summary = _run_rank(
+            vfs,
+            n_candidates=0,
+            filter_counts={"total_db": 50, "passed_activity": 0, "passed_budget": 0},
+        )
+        assert "/recommendation.json" not in vfs
+        assert "후보풀이 비어 있습니다" in summary
+
+    @pytest.mark.xfail(
+        reason="후보풀이 비면 rank가 조기 반환해 breakdown이 안 만들어짐 → supervisor가 "
+        "전부 0인 수치를 받아 탈락 원인을 판단할 수 없고 복구 전략을 못 고른다.",
+        strict=True,
+    )
+    def test_전원_활동필터_시_원인이_breakdown에_드러나야_한다(self, vfs):
+        """요구사항: 후보가 0명이어도 '왜 0명인지'는 supervisor에 전달돼야 한다."""
+        _run_rank(
+            vfs,
+            n_candidates=0,
+            filter_counts={"total_db": 50, "passed_activity": 0, "passed_budget": 0},
+        )
+        breakdown = vfs["/recommendation.json"]["meta"]["removed_breakdown"]
+        assert breakdown["activity_filtered"] == 50
