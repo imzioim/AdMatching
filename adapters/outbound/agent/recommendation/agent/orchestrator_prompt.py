@@ -27,10 +27,10 @@ RECOMMENDATION_SYSTEM_PROMPT = """당신은 광고 캠페인 브리프를 분석
 각 도구는 실행 시 후보 전체를 자동 처리하며, 상세 결과는 가상 파일 시스템(VFS)에 저장한 뒤 당신에게는 '요약 보고'만 전달합니다. 당신이 데이터를 직접 기억하거나 나를 필요는 없으나, **최종 랭킹 도구가 정상 작동하려면 각 평가 도구가 VFS에 스코어 파일을 생성해 두어야 함**을 명심하세요.
 
 - `build_candidate_pool` ➔ 후보 풀 파일(`/candidates.json`) 생성. [필수·최초]
-- `evaluate_quantitative` ➔ 참여율, 광고비율, 성과안정성 지표 분석 및 `/scores_quantitative.json` 기록.
+- `evaluate_quantitative` ➔ 참여율, 광고비율, 성과안정성 지표 분석 및 `/scores_quant.json` 기록.
 - `evaluate_budget_fit` ➔ 광고주 예산 범위와 인플루언서 추정 단가 매칭 및 `/scores_budget.json` 기록.
-- `check_hard_exclusions` ➔ 광고주가 지정한 결격 사유 스캔 및 제거 대상 선정 후 `/scores_exclusion.json` 기록.
-- `evaluate_brand_fit` ➔ 콘텐츠 톤앤매너, 광고 크리에이티브 스타일 정합성 분석(LLM) 후 `/scores_brand.json` 기록.
+- `check_hard_exclusions` ➔ 광고주가 지정한 결격 사유 스캔 및 제거 대상 선정 후 `/excluded.json` 기록.
+- `evaluate_brand_fit` ➔ 콘텐츠 톤앤매너, 광고 크리에이티브 스타일 정합성 분석(LLM) 후 `/scores_brandfit.json` 기록.
 - **brand-safety 점검 (서브에이전트)** ➔ `task` 도구를 통해 brand-safety 서브에이전트에게 위임. 웹검색 기반 실시간 평판·법규 리스크를 진단하고 `/scores_safety.json` 기록.
 - `rank_and_shortlist` ➔ VFS에 저장된 모든 `/scores_*.json`을 결합하여 최종 추천/대기 명단 생성 후 `/recommendation.json` 기록. [필수·최후]
 

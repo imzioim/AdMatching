@@ -1,13 +1,12 @@
 """추천 에이전트 차원(dimension) tool들 — VFS 직접 read/write.
 
 데이터 공유 = VFS 파일 (StateBackend):
-    build_candidate_pool   → /candidates.json     (전제: 후보풀)
-    score_fit              → /scores_fit.json      
-    check_hard_exclusions  → /excluded.json        
-    evaluate_budget_fit    → /scores_budget.json   
-    evaluate_quantitative  → /scores_quant.json    
-    evaluate_brand_fit     → /scores_brandfit.json  
-    rank_and_shortlist     → /recommendation.json  
+    build_candidate_pool   → /candidates.json · /filter_counts.json  (전제: 후보풀)
+    evaluate_quantitative  → /scores_quant.json
+    evaluate_budget_fit    → /scores_budget.json
+    check_hard_exclusions  → /excluded.json
+    evaluate_brand_fit     → /scores_brandfit.json
+    rank_and_shortlist     → /recommendation.json  (위 전부 + brand-safety 서브에이전트의 /scores_safety.json 결합)
 
 설계 원칙
 ---------
