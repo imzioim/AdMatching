@@ -301,10 +301,15 @@ def build_recommendation_tools(
         waitlist(tier1 순위밖 / tier2 제외후보) + meta(removed_breakdown).
         모든 평가 도구를 먼저 실행한 뒤 가장 마지막에 호출한다.
         """
-        # 1) 후보풀 로드 (전제: build_candidate_pool 선행)
+        # 1) 후보풀·필터 카운트 로드 (전제: build_candidate_pool 선행)
+        #    후보 0명(전원 필터 탈락)이어도 아래로 흘려보내 removed_breakdown을 채운다.
+        #    단, filter_counts가 아예 없으면 build_candidate_pool 미실행(순서 오류)이므로
+        #    그때만 조기 반환한다 — build_candidate_pool은 후보 0명이어도 이 파일을 항상 쓴다.
         pool = _read_json("/candidates.json", default=[])
-        if not pool:
+        filter_counts = _read_json("/filter_counts.json", default=None)
+        if not pool and filter_counts is None:
             return "후보풀이 비어 있습니다. 먼저 build_candidate_pool을 실행하세요."
+        filter_counts = filter_counts or {}  # 이후 산술에서 .get() 폴백 사용
 
         # 2) 각 차원 점수 파일 로드 (미실행 도구는 기본값 — safety 없으면 중립 0.5로 처리)
         quant = _read_json("/scores_quant.json", default={})
@@ -312,7 +317,6 @@ def build_recommendation_tools(
         brandfit = _read_json("/scores_brandfit.json", default={})
         safety = _read_json("/scores_safety.json", default={})  # 없으면 {} → 중립 0.5
         excluded = _read_json("/excluded.json", default=[])
-        filter_counts = _read_json("/filter_counts.json", default={})
 
         # 3) 조회 인덱스 준비: 제외 id 집합 · id→후보 매핑 · id→프로필 매핑
         excluded_ids = {e["influencer_id"] for e in excluded}

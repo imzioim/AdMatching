@@ -180,6 +180,8 @@ class TestBreakdown집계:
 
 
 class Test하드제외:
+    """하드제외 후보는 tier2로(순위밖 아님), 후보가 정원보다 적으면 순위밖은 0 — 두 버킷이 안 섞이는지 검증."""
+
     def test_전원_하드제외면_추천이_비고_tier2로_넘어간다(self, vfs):
         _run_rank(vfs, n_candidates=3, excluded_idx=(0, 1, 2))
         result = vfs["/recommendation.json"]
@@ -196,33 +198,53 @@ class Test하드제외:
 
 
 class Test후보풀이_빈_경우:
-    """전원 필터된 상황 — supervisor가 복구 원인을 판단해야 하는 바로 그 케이스."""
+    """전원 필터된 상황 — supervisor가 복구 원인을 판단해야 하는 바로 그 케이스.
 
-    def test_현재는_recommendation_json을_아예_쓰지_않는다(self, vfs):
-        """활동/예산 필터로 전원 탈락하면 /candidates.json이 []가 되고, rank는 조기 반환한다.
+    rank는 pool이 비어도 filter_counts가 있으면(=build_candidate_pool은 실행됨) 조기
+    반환하지 않고 removed_breakdown을 채운 결과를 쓴다. filter_counts조차 없을 때만
+    '순서 오류'로 보고 조기 반환한다. 아래 두 테스트가 그 두 분기를 각각 고정한다.
+    """
 
-        결과적으로 removed_breakdown이 생성되지 않는다 → recommend()가 _empty_result()로
-        떨어져 supervisor는 모든 수치가 0인 breakdown을 받는다(아래 xfail 참고).
+    def test_build_candidate_pool_미실행이면_조기반환한다(self, vfs):
+        """filter_counts가 없으면(=build_candidate_pool 미실행, 순서 오류) 조기 반환한다.
+
+        이때는 탈락 통계 자체가 없어 breakdown을 만들 수 없으므로, /recommendation.json을
+        쓰지 않고 LLM이 순서를 바로잡도록 안내 메시지를 반환한다.
         """
-        summary = _run_rank(
-            vfs,
-            n_candidates=0,
-            filter_counts={"total_db": 50, "passed_activity": 0, "passed_budget": 0},
-        )
+        summary = _run_rank(vfs, n_candidates=0)  # filter_counts 없음
         assert "/recommendation.json" not in vfs
         assert "후보풀이 비어 있습니다" in summary
 
-    @pytest.mark.xfail(
-        reason="후보풀이 비면 rank가 조기 반환해 breakdown이 안 만들어짐 → supervisor가 "
-        "전부 0인 수치를 받아 탈락 원인을 판단할 수 없고 복구 전략을 못 고른다.",
-        strict=True,
-    )
-    def test_전원_활동필터_시_원인이_breakdown에_드러나야_한다(self, vfs):
-        """요구사항: 후보가 0명이어도 '왜 0명인지'는 supervisor에 전달돼야 한다."""
+    def test_전원_활동필터_시_원인이_breakdown에_드러난다(self, vfs):
+        """후보 0명이어도 '왜 0명인지'가 supervisor에 전달돼야 한다.
+
+        build_candidate_pool은 실행됐고(=filter_counts 존재) 전원 활동 필터 탈락한 상황.
+        rank가 조기 반환하지 않고 activity_filtered=50을 채운 빈 결과를 써야, supervisor가
+        expand_categories 복구를 고를 수 있다.
+        """
         _run_rank(
             vfs,
             n_candidates=0,
             filter_counts={"total_db": 50, "passed_activity": 0, "passed_budget": 0},
         )
-        breakdown = vfs["/recommendation.json"]["meta"]["removed_breakdown"]
+        result = vfs["/recommendation.json"]
+        assert result["recommendations"] == []
+        assert result["meta"]["total_candidates"] == 50
+        breakdown = result["meta"]["removed_breakdown"]
         assert breakdown["activity_filtered"] == 50
+        assert breakdown["budget_cut"] == 0
+
+    def test_전원_예산컷_시_원인이_budget_cut에_드러난다(self, vfs):
+        """탈락 원인이 예산이면 budget_cut에 잡혀야 한다 — supervisor가 relax_budget을 고르는 근거.
+
+        activity_filtered(→expand_categories)와 다른 버킷에 정확히 들어가는지 확인해,
+        supervisor가 원인별로 다른 복구를 고를 수 있음을 보장한다.
+        """
+        _run_rank(
+            vfs,
+            n_candidates=0,
+            filter_counts={"total_db": 50, "passed_activity": 50, "passed_budget": 0},
+        )
+        breakdown = vfs["/recommendation.json"]["meta"]["removed_breakdown"]
+        assert breakdown["budget_cut"] == 50
+        assert breakdown["activity_filtered"] == 0
