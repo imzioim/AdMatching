@@ -105,15 +105,19 @@ def _run_rank(
     budget: str = _SMALL_BUDGET,
 ) -> str:
     """VFS를 채우고 rank_and_shortlist를 단독 호출한다. 반환은 tool의 요약 문자열."""
+    # ① VFS 채우기 — rank가 읽을 입력 파일들을 미리 심는다(원래 build_candidate_pool 등이 만들 것).
     vfs["/candidates.json"] = [_candidate(i) for i in range(n_candidates)]
-    if filter_counts is not None:
+    if filter_counts is not None:  # 안 주면 파일 없음 → 활동/예산 제거수 0 폴백 경로
         vfs["/filter_counts.json"] = filter_counts
-    if excluded_idx:
+    if excluded_idx:  # 비면 파일 없음 → 하드제외 없음
         vfs["/excluded.json"] = [_excluded(i) for i in excluded_idx]
 
+    # ② tool 조립 — repo·brief를 클로저로 묶어 차원 tool 6개를 만든다(rank는 LLM 미사용 → None).
     repo = _FakeRepo([_profile(i) for i in range(n_candidates)])
     brief = {"budget": budget}
     tools = build_recommendation_tools(repo, brief, llm_client=None)  # type: ignore[arg-type]
+
+    # ③ 실행 — rank_and_shortlist 하나만 골라 호출. 결과는 vfs["/recommendation.json"]에 쌓인다.
     rank = next(t for t in tools if t.name == "rank_and_shortlist")
     return rank.invoke({})
 
