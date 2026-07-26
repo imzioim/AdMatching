@@ -335,6 +335,7 @@ class RemovedBreakdown(TypedDict):
     activity_filtered: int  # 활동 점검 탈락(비공개/비활동/장기 미게시)
     budget_cut: int  # 예산 1차 컷(budget_outlier)
     hard_excluded: int  # 하드 필터(콘텐츠/평판 danger/경쟁사)
+    safety_removed: int  # brand-safety 즉시제거(critical 논란/민감업종+과장광고) → tier2 운영자 검토
     final_unselected: int  # 평가는 통과했으나 최종 순위 밖(= 대기 tier1)
 
 

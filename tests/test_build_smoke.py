@@ -131,7 +131,7 @@ class TestPipelineSmoke:
         assert set(result) == {"recommendations", "waitlist", "meta"}
         assert set(result["waitlist"]) == {"tier1", "tier2"}
         breakdown = result["meta"]["removed_breakdown"]
-        assert set(breakdown) == {"activity_filtered", "budget_cut", "hard_excluded", "final_unselected"}
+        assert set(breakdown) == {"activity_filtered", "budget_cut", "hard_excluded", "safety_removed", "final_unselected"}
         assert result["meta"]["total_candidates"] == 13  # count_all
 
         recs = result["recommendations"]

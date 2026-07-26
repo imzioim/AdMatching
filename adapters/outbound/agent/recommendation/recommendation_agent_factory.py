@@ -197,6 +197,7 @@ def _empty_result() -> dict:
                 "activity_filtered": 0,
                 "budget_cut": 0,
                 "hard_excluded": 0,
+                "safety_removed": 0,
                 "final_unselected": 0,
             },
         },

@@ -102,6 +102,7 @@ def _run_rank(
     n_candidates: int,
     filter_counts: Optional[dict] = None,
     excluded_idx: tuple[int, ...] = (),
+    safety: Optional[dict] = None,
     budget: str = _SMALL_BUDGET,
 ) -> str:
     """VFS를 채우고 rank_and_shortlist를 단독 호출한다. 반환은 tool의 요약 문자열."""
@@ -111,6 +112,8 @@ def _run_rank(
         vfs["/filter_counts.json"] = filter_counts
     if excluded_idx:  # 비면 파일 없음 → 하드제외 없음
         vfs["/excluded.json"] = [_excluded(i) for i in excluded_idx]
+    if safety is not None:  # {influencer_id: {immediate_removal, ...}} — brand-safety 서브에이전트 산출물
+        vfs["/scores_safety.json"] = safety
 
     # ② tool 조립 — repo·brief를 클로저로 묶어 차원 tool 6개를 만든다(rank는 LLM 미사용 → None).
     repo = _FakeRepo([_profile(i) for i in range(n_candidates)])
@@ -140,12 +143,13 @@ class TestBreakdown집계:
             "activity_filtered": 10,  # 50 - 40
             "budget_cut": 10,  # 40 - 30
             "hard_excluded": 2,  # /excluded.json 길이
+            "safety_removed": 0,  # /scores_safety.json 없음 → 즉시제거 0
             "final_unselected": 5,  # 남은 8명 - 추천 3명
         }
         assert meta["total_candidates"] == 50
         assert meta["total_recommended"] == 3
 
-    def test_total_removed는_네_항목의_합이다(self, vfs):
+    def test_total_removed는_제거_버킷들의_합이다(self, vfs):
         _run_rank(
             vfs,
             n_candidates=10,
@@ -153,6 +157,7 @@ class TestBreakdown집계:
             excluded_idx=(0, 1),
         )
         meta = vfs["/recommendation.json"]["meta"]
+        # 활동10+예산10+하드2+세이프티0+순위밖5 = 27
         assert meta["total_removed"] == sum(meta["removed_breakdown"].values()) == 27
 
     def test_수치가_역전돼도_음수로_새지_않는다(self, vfs):
@@ -195,6 +200,61 @@ class Test하드제외:
         meta = vfs["/recommendation.json"]["meta"]
         assert meta["total_recommended"] == 2
         assert meta["removed_breakdown"]["final_unselected"] == 0
+
+
+class Test브랜드세이프티_즉시제거:
+    """brand-safety 서브에이전트가 immediate_removal=True로 판정한 후보는 랭킹서 빠지고
+    tier2(운영자 검토)로 가며 safety_removed 버킷에 잡힌다. score만 낮으면(즉시제거 아님)
+    제거하지 않는다(감점만)."""
+
+    def test_즉시제거_후보는_추천서_빠지고_tier2_safety_removed로_간다(self, vfs):
+        # inf2를 critical 논란으로 즉시제거 지정 (score는 일부러 낮게 둬도 제거돼야 함)
+        _run_rank(
+            vfs,
+            n_candidates=5,
+            filter_counts={"total_db": 5, "passed_activity": 5, "passed_budget": 5},
+            safety={"inf2": {"score": 0.1, "immediate_removal": True,
+                             "immediate_removal_reason": "심각한 논란(critical)"}},
+        )
+        result = vfs["/recommendation.json"]
+        rec_ids = {r["influencer_id"] for r in result["recommendations"]}
+        assert "inf2" not in rec_ids  # 점수가 낮아도(0.1) 즉시제거면 랭킹서 빠진다
+
+        breakdown = result["meta"]["removed_breakdown"]
+        assert breakdown["safety_removed"] == 1
+        assert breakdown["hard_excluded"] == 0  # 하드필터와 별개 버킷
+
+        tier2 = {w["influencer_id"]: w for w in result["waitlist"]["tier2"]}
+        assert "inf2" in tier2
+        assert tier2["inf2"]["removal_reason"] == "brand_safety"
+        assert tier2["inf2"]["removal_detail"] == "심각한 논란(critical)"
+        assert tier2["inf2"]["operator_review_required"] is True
+
+    def test_즉시제거_아닌_후보는_제거되지_않는다(self, vfs):
+        """passed=False라도 immediate_removal=False면(score≥0.6 위험) 제거 아닌 감점 대상 — 랭킹에 남는다."""
+        _run_rank(
+            vfs,
+            n_candidates=3,
+            safety={"inf0": {"score": 0.9, "immediate_removal": False}},  # 고위험이지만 즉시제거 아님
+        )
+        result = vfs["/recommendation.json"]
+        assert "inf0" in {r["influencer_id"] for r in result["recommendations"]}
+        assert result["meta"]["removed_breakdown"]["safety_removed"] == 0
+
+    def test_하드제외와_즉시제거가_겹치면_하드제외로만_집계된다(self, vfs):
+        """같은 후보가 하드필터·즉시제거 둘 다 걸려도 중복 집계·중복 tier2 등재는 없다."""
+        _run_rank(
+            vfs,
+            n_candidates=4,
+            excluded_idx=(0,),  # inf0 하드제외
+            safety={"inf0": {"score": 0.1, "immediate_removal": True,
+                             "immediate_removal_reason": "심각한 논란(critical)"}},
+        )
+        breakdown = vfs["/recommendation.json"]["meta"]["removed_breakdown"]
+        assert breakdown["hard_excluded"] == 1
+        assert breakdown["safety_removed"] == 0  # 하드제외로만 집계(중복 제외)
+        tier2_ids = [w["influencer_id"] for w in vfs["/recommendation.json"]["waitlist"]["tier2"]]
+        assert tier2_ids.count("inf0") == 1  # tier2에 한 번만
 
 
 class Test후보풀이_빈_경우:

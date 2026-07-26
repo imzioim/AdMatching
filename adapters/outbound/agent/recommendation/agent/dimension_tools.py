@@ -296,7 +296,7 @@ def build_recommendation_tools(
         /scores_brandfit.json · /scores_safety.json(없으면 brand_safety=0.5 중립) ·
         /excluded.json · /filter_counts.json.
         final_score = base×0.5 + brand_fit×0.3 + (1−safety)×0.2 − 경고감점.
-        하드제외 후보를 빼고 랭킹 → 상위 N(예산 300만 미만 3 / 그 외 예산그룹별 9) →
+        하드제외·brand-safety 즉시제거 후보를 빼고 랭킹 → 상위 N(예산 300만 미만 3 / 그 외 예산그룹별 9) →
         waitlist(tier1 순위밖 / tier2 제외후보) + meta(removed_breakdown).
         모든 평가 도구를 먼저 실행한 뒤 가장 마지막에 호출한다.
         """
@@ -321,6 +321,13 @@ def build_recommendation_tools(
         excluded_ids = {e["influencer_id"] for e in excluded}
         by_id = {c["influencer_id"]: c for c in pool}
         profiles = {p.influencer_id: p for p in repo.get_by_ids(list(by_id))}
+        # brand-safety 즉시제거(critical 논란 / 민감업종+과장광고) — 점수와 무관하게 랭킹서 빼고
+        # tier2(운영자 검토)로 보낸다. 하드제외와 겹치면 하드제외로만 집계(중복 제거).
+        safety_removed_ids = {
+            iid for iid, s in safety.items()
+            if isinstance(s, dict) and s.get("immediate_removal")
+            and iid in by_id and iid not in excluded_ids
+        }
 
         # 후보 1명의 여러 차원 점수를 한 dict로 합치는 헬퍼 (누락 값은 중립 0.5)
         def _info(c: dict) -> dict:
@@ -352,8 +359,8 @@ def build_recommendation_tools(
         # 4) 하드제외 후보를 빼고 후보별 최종 점수 산출 → 내림차순 정렬
         enriched: list[tuple] = []
         for c in pool:
-            if c["influencer_id"] in excluded_ids:
-                continue  # 하드 필터 대상은 랭킹에서 제외
+            if c["influencer_id"] in excluded_ids or c["influencer_id"] in safety_removed_ids:
+                continue  # 하드 필터 + brand-safety 즉시제거 대상은 랭킹에서 제외
             info = _info(c)
             wc = len(info["warnings"])
             # final = base×0.5 + brand_fit×0.3 + (1−safety)×0.2 − 경고감점
@@ -406,7 +413,7 @@ def build_recommendation_tools(
             if info["influencer_id"] not in selected
         ]
 
-        # 7) waitlist tier2: 하드제외 후보 (운영자 검토용)
+        # 7) waitlist tier2: 하드제외 + brand-safety 즉시제거 후보 (운영자 검토용)
         tier2 = [
             {
                 "influencer_id": e["influencer_id"], "screen_name": e["screen_name"],
@@ -416,17 +423,28 @@ def build_recommendation_tools(
                 "operator_review_required": True, "restored": False,
             }
             for e in excluded
+        ] + [
+            {
+                "influencer_id": iid, "screen_name": by_id[iid]["screen_name"],
+                "base_score": by_id[iid]["base_score"],
+                "budget_status": by_id[iid]["budget_status"],
+                "removal_reason": "brand_safety",
+                "removal_detail": safety[iid].get("immediate_removal_reason") or "브랜드 세이프티 즉시 제거",
+                "operator_review_required": True, "restored": False,
+            }
+            for iid in sorted(safety_removed_ids)  # set → 정렬로 출력 결정론화
         ]
 
-        # 8) meta + 단계별 제거 수 분해 (활동필터 / 예산컷 / 하드제외 / 순위밖)
+        # 8) meta + 단계별 제거 수 분해 (활동필터 / 예산컷 / 하드제외 / 세이프티 / 순위밖)
         total_db = filter_counts.get("total_db", len(pool))
         passed_activity = filter_counts.get("passed_activity", len(pool))
         passed_budget = filter_counts.get("passed_budget", len(pool))
         activity_filtered = max(0, total_db - passed_activity)
         budget_cut = max(0, passed_activity - passed_budget)
         hard_excluded = len(excluded)
+        safety_removed = len(safety_removed_ids)
         final_unselected = len(tier1)
-        total_removed = activity_filtered + budget_cut + hard_excluded + final_unselected
+        total_removed = activity_filtered + budget_cut + hard_excluded + safety_removed + final_unselected
 
         result = {
             "recommendations": recs,
@@ -439,6 +457,7 @@ def build_recommendation_tools(
                     "activity_filtered": activity_filtered,
                     "budget_cut": budget_cut,
                     "hard_excluded": hard_excluded,
+                    "safety_removed": safety_removed,
                     "final_unselected": final_unselected,
                 },
             },
@@ -447,7 +466,7 @@ def build_recommendation_tools(
         return (
             f"최종 추천 확정 → /recommendation.json. 추천 {len(recs)}명 / "
             f"대기 tier1 {len(tier1)}·tier2 {len(tier2)} / 제거 {total_removed} "
-            f"(활동{activity_filtered}·예산{budget_cut}·하드{hard_excluded}·순위밖{final_unselected})"
+            f"(활동{activity_filtered}·예산{budget_cut}·하드{hard_excluded}·세이프티{safety_removed}·순위밖{final_unselected})"
         )
 
     return [
