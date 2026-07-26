@@ -134,8 +134,7 @@ class TestProductText:
         assert map_input(_req())["product"] == "제로웨이스트 텀블러"
 
     def test_카테고리_힌트를_한글로_덧붙인다(self):
-        out = map_input(_req(target_categories=["Beauty", "Food"]))
-        assert out["product"] == "제로웨이스트 텀블러 뷰티 식품"
+        assert map_input(_req(target_categories=["Beauty", "Food"]))["product"] == "제로웨이스트 텀블러 뷰티 식품"
 
     def test_카테고리_대소문자를_가리지_않는다(self):
         assert map_input(_req(target_categories=["BEAUTY"]))["product"] == "제로웨이스트 텀블러 뷰티"
@@ -148,8 +147,7 @@ class TestProductText:
 
     def test_ad_concept_원문은_따로_보존된다(self):
         """product는 힌트가 섞인 합성 텍스트라, 원문은 ad_concept에 그대로 남아야 한다."""
-        out = map_input(_req(target_categories=["Food"]))
-        assert out["ad_concept"] == "제로웨이스트"
+        assert map_input(_req(target_categories=["Food"]))["ad_concept"] == "제로웨이스트"
 
 
 class TestExcludeTypes:
