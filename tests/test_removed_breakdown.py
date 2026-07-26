@@ -127,11 +127,13 @@ class TestBreakdown집계:
 
     def test_각_단계_제거수가_정확히_집계된다(self, vfs):
         # 전체 50 → 활동통과 40 → 예산통과 30 → 후보 10명 중 2명 하드제외
+        # 2명인 이유: 0이면 hard_excluded 버킷을 검증 못 하고, 너무 많으면 추천 정원(3)을 못 채운다 →
+        #             8명 남겨 top3 뽑고 순위밖=(10-2)-3=5로 깔끔(제외가 랭킹서 빠지는지도 함께 확인).
         _run_rank(
             vfs,
             n_candidates=10,
             filter_counts={"total_db": 50, "passed_activity": 40, "passed_budget": 30},
-            excluded_idx=(0, 1),
+            excluded_idx=(0, 1),  # 0번·1번 후보(inf0·inf1)를 하드제외해라
         )
         meta = vfs["/recommendation.json"]["meta"]
         assert meta["removed_breakdown"] == {
