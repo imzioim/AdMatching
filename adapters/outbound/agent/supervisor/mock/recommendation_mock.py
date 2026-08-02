@@ -40,6 +40,7 @@ def call_recommendation_agent(
     content_format: list[str] = None,
     post_duration: str = "1개월",
     exclude_types: list[str] = None,
+    budget: str = None,
 ) -> str:
     """추천 Agent를 호출하여 인플루언서 추천 결과를 반환합니다. (현재 Mock)
 
@@ -47,6 +48,7 @@ def call_recommendation_agent(
         target_categories: 타겟 카테고리 목록
         preferred_platforms: 선호 플랫폼 목록
         budget_max: 최대 예산 (원). 예산이 팔로워 범위도 결정하므로 팔로워 조건 별도 불필요.
+        budget: 예산 구간 라벨(예: "10만~50만원"). 실제 추천은 이 라벨을 우선 사용한다.
         priority_factors: 우선 고려 요소 목록
         ad_concept: 광고 컨셉
         ad_item: 광고 제품/서비스명
@@ -150,6 +152,7 @@ def call_recommendation_agent(
             "ad_concept": ad_concept,
             "target_categories": target_categories,
             "preferred_platforms": preferred_platforms,
+            "budget": budget,
             "budget_max": budget_max,
         },
     }

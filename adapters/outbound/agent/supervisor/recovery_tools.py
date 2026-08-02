@@ -8,10 +8,56 @@
 """
 
 import json
+import re
+import unicodedata
+from typing import Optional, get_args
 
 from langchain_core.tools import tool
 
 from adapters.outbound.agent.supervisor.parse_tools import VALID_CATEGORIES, VALID_PLATFORMS
+from adapters.outbound.agent.recommendation.logic.schema import BudgetRange
+from adapters.outbound.agent.recommendation.logic.scoring import budget_max_won
+
+# 예산 완화 사다리 — 추천이 실제로 쓰는 값이 구간 라벨이므로 라벨 단위로 한 칸씩 올린다.
+# (int budget_max를 2배 하는 방식은 무의미했다: map_input이 라벨을 우선하므로 라벨이 그대로면
+#  완화가 반영되지 않는다.) '아직 정해지지 않음'은 구간이 아니라 사다리에서 제외한다.
+_BUDGET_UNDECIDED = "아직 정해지지 않음"
+_BUDGET_LADDER: tuple[str, ...] = tuple(
+    b for b in get_args(BudgetRange) if b != _BUDGET_UNDECIDED
+)
+
+# 사다리는 BudgetRange의 '선언 순서 = 예산 오름차순'이라는 암묵 규약에 의존한다. 규약이 깨진 채
+# 배포되면 완화가 아니라 예산 필터 해제로 폭주하므로(상한 None = 무제한), import 시점에 못 박는다.
+_LADDER_CAPS = [budget_max_won(b) for b in _BUDGET_LADDER]
+assert _LADDER_CAPS[-1] is None and all(c is not None for c in _LADDER_CAPS[:-1]), (
+    "BudgetRange와 scoring._BUDGET_MAX_WON의 키가 어긋났습니다. "
+    "예산 구간을 추가·변경했다면 금액표도 함께 갱신하세요."
+)
+assert all(a < b for a, b in zip(_LADDER_CAPS[:-2], _LADDER_CAPS[1:-1])), (
+    "BudgetRange 선언 순서가 예산 오름차순이 아닙니다(완화 방향이 뒤집힙니다)."
+)
+
+# 라벨 표기 흔들림 흡수용 — LLM은 예산 라벨을 구조화 필드가 아니라 평문에서 **재타이핑**해 넘긴다.
+# 물결(전각/유니코드 변형)·하이픈·앞뒤 공백 하나로 완화가 통째로 막히면 안 된다.
+_TILDE_LOOKALIKES = ("∼", "〜", "－", "-", "–", "—")
+
+
+def _normalize_budget_label(raw: Optional[str]) -> str:
+    """예산 라벨의 표기 변형(전각 문자·물결 변형·공백)을 BudgetRange 표기로 정규화한다."""
+    s = unicodedata.normalize("NFKC", str(raw or "")).strip()  # 전각 숫자·전각 물결(～) 흡수
+    for ch in _TILDE_LOOKALIKES:
+        s = s.replace(ch, "~")
+    return re.sub(r"\s*~\s*", "~", s)  # '10만 ~ 50만원' → '10만~50만원'
+
+
+def _bucket_from_won(won: Optional[int]) -> Optional[str]:
+    """budget_max(원)로 현재 구간을 역추론 — 라벨이 유실된 입력에서도 완화가 가능하게 하는 폴백."""
+    if won is None:
+        return None
+    for label, cap in zip(_BUDGET_LADDER, _LADDER_CAPS):
+        if cap is None or won <= cap:
+            return label
+    return _BUDGET_LADDER[-1]
 
 
 _CATEGORY_KEYWORDS: dict[str, list[str]] = {
@@ -187,20 +233,70 @@ def use_default_platform(
 
 # ── 추천 결과 없음 대응 ──────────────────────────────────────────
 
+def _relax_result(**payload) -> str:
+    return json.dumps(payload, ensure_ascii=False)
+
+
 @tool
-def relax_budget(current_budget_max: int) -> str:
-    """예산 조건이 너무 좁아 결과가 없을 때 예산 상한을 2배로 완화합니다.
+def relax_budget(
+    current_budget: Optional[str] = None, current_budget_max: Optional[int] = None
+) -> str:
+    """예산 조건이 너무 좁아 결과가 없을 때 예산 구간을 한 단계 위로 완화합니다.
+
+    성공(`relaxed: true`)하면 새 구간 라벨 `budget`과 짝이 맞는 상한 `budget_max`를 반환합니다.
+    실패 시 `reason`으로 원인을 구분해 알려줍니다:
+      - `invalid_label`: 라벨 표기가 잘못됨 → `valid_budgets`의 값을 그대로 골라 **1회 재호출 가능**
+      - `at_top`: 이미 최상위 구간 → 재호출 불가
+      - `undecided`: 예산 미정이라 완화할 구간 없음 → 재호출 불가
 
     Args:
-        current_budget_max: 현재 예산 상한 (원)
+        current_budget: 현재 예산 구간 라벨. `parse_ad_request` 결과의 `budget` 값을 그대로 전달
+            (예: "100만~300만원").
+        current_budget_max: 라벨을 알 수 없을 때만 쓰는 폴백. 현재 예산 상한(원).
     """
-    new_budget = current_budget_max * 2
-    return json.dumps(
-        {
-            "budget_max": new_budget,
-            "message": f"예산 조건을 {current_budget_max:,}원에서 {new_budget:,}원으로 완화했습니다.",
-        },
-        ensure_ascii=False,
+    label = _normalize_budget_label(current_budget)
+    if label != _BUDGET_UNDECIDED and label not in _BUDGET_LADDER:
+        # 라벨이 없거나 알아볼 수 없으면 int 상한으로 현재 구간을 역추론(추천의 폴백과 같은 취지)
+        label = _bucket_from_won(current_budget_max) or label
+
+    if label == _BUDGET_UNDECIDED:
+        return _relax_result(
+            relaxed=False,
+            reason="undecided",
+            message="예산이 '아직 정해지지 않음'이라 완화할 구간이 없습니다. "
+            "예산 외의 원인을 살펴보거나 ask_for_new_conditions로 종료하세요.",
+        )
+    if label not in _BUDGET_LADDER:
+        return _relax_result(
+            relaxed=False,
+            reason="invalid_label",
+            valid_budgets=list(_BUDGET_LADDER),
+            message=f"'{current_budget}'은(는) 알아볼 수 없는 예산 구간입니다. "
+            "valid_budgets에서 정확한 값을 골라 한 번만 다시 호출하세요.",
+        )
+
+    idx = _BUDGET_LADDER.index(label)
+    if idx == len(_BUDGET_LADDER) - 1:  # 이미 최상단 구간 — 더 올릴 수 없음
+        return _relax_result(
+            relaxed=False,
+            reason="at_top",
+            previous_budget=label,
+            message=f"'{label}'은(는) 이미 최상위 예산 구간이라 더 완화할 수 없습니다. "
+            "다른 복구 수단을 쓰거나 ask_for_new_conditions로 종료하세요.",
+        )
+
+    new_budget = _BUDGET_LADDER[idx + 1]
+    new_cap = budget_max_won(new_budget)  # 라벨과 짝이 맞는 상한(원). 최상위는 None(=상한 없음).
+    return _relax_result(
+        relaxed=True,
+        reason="ok",
+        previous_budget=label,
+        budget=new_budget,
+        budget_max=new_cap,
+        # 최상위로 올라가면 팔로워 상한이 사라져 예산을 크게 넘는 후보까지 들어온다 — 고지 대상.
+        unbounded=new_cap is None,
+        message=f"예산 조건을 '{label}'에서 '{new_budget}'(으)로 완화했습니다."
+        + (" 이 구간은 상한이 없어 예산을 크게 초과하는 후보가 포함될 수 있습니다." if new_cap is None else ""),
     )
 
 

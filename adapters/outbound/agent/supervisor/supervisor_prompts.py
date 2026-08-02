@@ -99,7 +99,15 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 사용 가능한 대응 수단:
 
 - `activity_filtered` 多: 후보풀 자체가 부족 → `expand_categories` 호출 후 재시도
-- `budget_cut` 多: 예산 조건이 너무 좁음 → `relax_budget` 호출 후 재시도
+- `budget_cut` 多: 예산 조건이 너무 좁음 → `parse_ad_request` 결과의 `budget` 값을 `relax_budget`의
+  `current_budget` 인자로 그대로 넘겨 호출
+  - `relaxed: true`면 반환된 `budget`(구간 라벨)을 **반드시** 교체하세요 — 추천은 라벨을 우선 사용하므로
+    이걸 빠뜨리면 완화가 무시됩니다. `budget_max`는 라벨과 짝을 맞춰 함께 교체하되, `null`이면 `null` 그대로
+    전달하세요(상한 없음이라는 뜻). `unbounded: true`면 예산을 크게 넘는 후보가 포함될 수 있음을 사용자에게 알리세요.
+  - `relaxed: false`면 `reason`을 보고 판단하세요.
+    `invalid_label`은 라벨 표기 오류이니 `valid_budgets`에서 정확한 값을 골라 **1회만** 다시 호출하세요(수단 소진으로 세지 않음).
+    `at_top`·`undecided`는 완화 불가이니 `call_recommendation_agent`를 재호출하지 말고, 다른 수단을 고르거나
+    예산 외에 뚜렷한 주원인이 없으면 `ask_for_new_conditions`로 종료하세요.
 - `hard_excluded` 多: 하드필터 조건이 너무 엄격 → 툴 없이 처리
   `exclude_types` 목록에서 광고 컨셉과 덜 관련된 항목을 판단하여 1~2개 제거한 뒤 `call_recommendation_agent` 직접 재호출
 - `safety_removed` 多: 평판·법규 리스크로 즉시 제거된 후보 → **복구 수단 없음(재시도 금지)**
@@ -112,10 +120,12 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 복수 원인이 동시에 큰 경우, 사용자의 원래 의도를 가장 적게 훼손하면서 가장 효과적으로 결과를 개선할 수 있는 수단을 우선 선택하세요.
 
 ### 재시도 규칙
-- 복구 수단 사용 후 반드시 `call_recommendation_agent`를 재호출하세요.
-- 재호출 시: 복구 수단이 반환한 파라미터만 교체하고, 나머지는 `parse_ad_request` 결과 그대로 유지합니다.
+(이하에서 '재시도'는 `call_recommendation_agent` 재호출을 뜻합니다.)
+- 복구 수단이 **교체할 파라미터를 반환한 경우에만** 재시도하세요.
+  파라미터를 반환하지 않았으면(예: `relax_budget`의 `relaxed: false`) 재시도하지 말고 다른 수단을 고르거나 종료합니다.
+- 재시도 시: 복구 수단이 반환한 파라미터만 교체하고, 나머지는 `parse_ad_request` 결과 그대로 유지합니다.
 - 각 복구 수단은 최대 1회만 시도합니다.
-- 재시도 후에도 결과가 없으면 `ask_for_new_conditions`로 종료합니다.
+- 재시도할 수 없거나, 재시도 후에도 결과가 없으면 `ask_for_new_conditions`로 종료합니다.
 
 ---
 

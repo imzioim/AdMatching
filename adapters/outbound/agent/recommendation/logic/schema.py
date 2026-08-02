@@ -42,6 +42,9 @@ ExcludeType = Literal[
 ]
 
 # 광고주 입력 선택지 (supervisor가 보내는 값이 이 선택지와 일치해야 함)
+# ⚠️ 선언 순서 = 예산 오름차순이며 load-bearing이다. supervisor의 recovery_tools._BUDGET_LADDER가
+#    이 순서대로 예산을 한 칸씩 완화한다. 순서 변경·중간 삽입 시 scoring._BUDGET_MAX_WON도 함께
+#    갱신할 것(누락되면 상한 None = '무제한'으로 해석돼 예산 필터가 통째로 풀린다).
 BudgetRange = Literal[
     "10만원 미만",
     "10만~50만원",
