@@ -208,9 +208,15 @@ def reputation_score(flag: ReputationFlag) -> float:
     return {"clean": 1.0, "caution": 0.3, "unknown": 0.5, "danger": 0.0}.get(flag, 0.5)
 
 
-# 경쟁사 협업 여부 탐지 — 현재는 미구현 stub(항상 False).
+# 경쟁사 협업 여부 탐지 — 아직 내용이 비어 있는 자리(나중에 채울 예정).
 def detect_competitor(profile: InfluencerProfile, brand: str) -> bool:
-    """경쟁사 협업 탐지. 추후 LLM 기반으로 구현 — 현재는 항상 False."""
+    """경쟁사 협업 탐지. **아직 미구현이라 인자를 보지 않고 무조건 False를 반환한다.**
+
+    그래서 광고주가 '최근 경쟁사 광고 이력이 있는 계정'을 제외 유형으로 골라도
+    실제로 걸러지는 후보는 없다(check_hard_exclusions의 해당 분기가 항상 거짓).
+    구현하려면 '경쟁사'를 무엇으로 볼지부터 정해야 한다 — 같은 카테고리 협업 브랜드?
+    광고주가 직접 지정한 브랜드 목록? LLM 판정? (이슈 #16)
+    """
     return False
 
 
@@ -436,7 +442,7 @@ def build_collaboration_history(profile: InfluencerProfile, target_category: Opt
     return {
         "by_category": by_category,
         "similar_category_exists": similar,
-        # 경쟁사 탐지는 추후 LLM에서 (현재 stub)
+        # 경쟁사 탐지는 추후 LLM에서 (detect_competitor는 아직 내용이 비어 있음)
         "competitor_info": {
             "competitor_detected": False, "competitor_brand": None,
             "confidence_score": None, "detection_basis": None,

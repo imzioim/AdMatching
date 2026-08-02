@@ -1,7 +1,7 @@
 """check_hard_exclusions — 광고주가 고른 제외 유형이 실제로 후보를 걸러내는지.
 
 배경: exclude_types 선택지는 9개인데, 오랫동안 광고주 선택으로 실제 제외되는 항목이
-하나도 없었다(경쟁사 이력은 `detect_competitor`가 stub이라 항상 False). '광고 게시물 비율이
+하나도 없었다(경쟁사 이력은 판정 함수 `detect_competitor`의 내용이 비어 있어 항상 False). '광고 게시물 비율이
 높은 계정'을 첫 번째 선택 반영 항목으로 구현하면서, 그 동작을 여기서 고정한다.
 
 임계값은 경고(ad_ratio_high)와 같은 `scoring._AD_RATIO_HIGH`를 쓴다 — 새 매직넘버를
