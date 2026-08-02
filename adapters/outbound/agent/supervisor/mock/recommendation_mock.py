@@ -15,6 +15,7 @@
       activity_filtered: 비공개·비활동·장기 미게시 탈락
       budget_cut:        예산 대비 팔로워 과다 탈락
       hard_excluded:     하드필터(콘텐츠/평판/경쟁사) 탈락
+      safety_removed:    brand-safety 즉시제거(평판·법규 리스크) → waitlist.tier2, 복구 불가
       final_unselected:  평가 통과했으나 최종 순위 밖 → waitlist.tier1
 - full_state: 리포트 Agent 패스스루용 상세 데이터
 """
@@ -139,6 +140,7 @@ def call_recommendation_agent(
                 "activity_filtered": 2,
                 "budget_cut": 1,
                 "hard_excluded": 3,
+                "safety_removed": 0,
                 "final_unselected": 4,
             },
         },

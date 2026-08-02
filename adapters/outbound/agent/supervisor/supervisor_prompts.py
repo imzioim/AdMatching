@@ -97,6 +97,10 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 - `budget_cut` 多: 예산 조건이 너무 좁음 → `relax_budget` 호출 후 재시도
 - `hard_excluded` 多: 하드필터 조건이 너무 엄격 → 툴 없이 처리
   `exclude_types` 목록에서 광고 컨셉과 덜 관련된 항목을 판단하여 1~2개 제거한 뒤 `call_recommendation_agent` 직접 재호출
+- `safety_removed` 多: 평판·법규 리스크로 즉시 제거된 후보 → **복구 수단 없음(재시도 금지)**
+  실제 리스크라 조건 완화(카테고리·예산·`exclude_types`)로 되살릴 수 없습니다. 재호출하지 말고,
+  운영자 검토가 필요하다고 사용자에게 안내하세요. 해당 후보는 사유와 함께 `waitlist.tier2`에 있습니다
+  (`removal_reason: "brand_safety"`).
 - `final_unselected` 多 + `waitlist.tier1`에 후보 있음: 실질 후보는 존재함
   `waitlist.tier1` 후보를 `recommendations` 대신 4단계에 전달하는 것을 고려하세요
 
