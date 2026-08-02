@@ -335,6 +335,18 @@ _MIN_AD_POSTS = 3
 _BY_CATEGORY_KEYS = ("beauty", "fashion", "food", "fitness", "lifestyle", "tech", "etc")
 
 
+# 광고 게시물 비율이 '높음' 기준 이상인지. 경고(ad_ratio_high)와 하드 제외가 같은 임계값을 쓰도록
+# 술어를 공개해 둔다 — 광고주가 '광고 비율이 높은 계정'을 제외 유형으로 고르면 이 기준으로 걸러진다.
+def has_high_ad_ratio(profile: InfluencerProfile) -> bool:
+    """광고 게시물 비율이 임계값(_AD_RATIO_HIGH) 이상이면 True."""
+    return profile.ad_post_ratio >= _AD_RATIO_HIGH
+
+
+def ad_ratio_high_threshold() -> float:
+    """하드 제외 사유 문구에 쓰는 임계값(%) — 임계값을 한 곳(_AD_RATIO_HIGH)에서만 관리하기 위함."""
+    return _AD_RATIO_HIGH
+
+
 # 프로필의 원천 지표로부터 광고 피로도·성과 안정성 등 파생 정량 지표를 계산.
 def compute_quantitative_metrics(profile: InfluencerProfile) -> dict:
     """DB 저장 크롤링 데이터로 정량 지표 산출 (실시간 크롤링 없음)."""

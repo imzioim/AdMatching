@@ -205,8 +205,10 @@ def build_recommendation_tools(
     def check_hard_exclusions() -> str:
         """[하드 필터] 결격 후보를 가려내 /excluded.json에 저장한다.
 
-        제거 사유: ① 콘텐츠 플래그(선정적/자극적), ② 평판 danger(심각한 논란),
-        ③ 경쟁사 광고 이력(brief의 exclude_types에 해당 항목이 있을 때만).
+        제거 사유: ① 콘텐츠 플래그(선정적/자극적), ② 평판 danger(심각한 논란) — 이 둘은
+        브랜드 세이프티 기본값이라 광고주 선택과 무관하게 항상 적용.
+        ③ 경쟁사 광고 이력, ④ 광고 게시물 비율 높음(기준 40% 이상) — 이 둘은 brief의
+        exclude_types에 해당 항목이 있을 때만 적용.
         /candidates.json이 먼저 존재해야 한다. 점수가 아니라 '제외 대상'만 표시한다.
         """
         # 1) 후보풀 로드 (전제: build_candidate_pool 선행)
@@ -214,11 +216,12 @@ def build_recommendation_tools(
         if not pool:
             return "후보풀이 비어 있습니다. 먼저 build_candidate_pool을 실행하세요."
 
-        # 2) 프로필 조회 + 경쟁사 이력 검사 여부(광고주가 해당 exclude_type 골랐을 때만)
+        # 2) 프로필 조회 + 광고주가 고른 exclude_type에 따라 켜지는 선택형 검사들
         ids = [c["influencer_id"] for c in pool]
         profiles = {p.influencer_id: p for p in repo.get_by_ids(ids)}
         exclude = set(brief.get("exclude_types") or [])
         check_competitor = "최근 경쟁사 광고 이력이 있는 계정" in exclude
+        check_ad_ratio = "광고 게시물 비율이 높은 계정" in exclude
 
         # 3) 후보별 결격 사유 판정 (우선순위: 콘텐츠 플래그 → 평판 danger → 경쟁사 이력)
         excluded: list = []
@@ -233,6 +236,11 @@ def build_recommendation_tools(
                 reason, detail = "reputation_danger", "심각한 논란 이력 확인"
             elif check_competitor and scoring.detect_competitor(p, brief["brand"]):
                 reason, detail = "competitor_detected", "경쟁사 협업 이력"
+            elif check_ad_ratio and scoring.has_high_ad_ratio(p):
+                reason, detail = "ad_ratio_high", (
+                    f"광고 게시물 비율 {p.ad_post_ratio}% "
+                    f"(기준 {scoring.ad_ratio_high_threshold()}% 이상)"
+                )
             if reason:  # 하나라도 걸리면 제외 목록에 추가
                 excluded.append({
                     "influencer_id": c["influencer_id"],
