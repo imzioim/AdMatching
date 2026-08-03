@@ -24,6 +24,9 @@ from typing import Any
 from deepagents.backends import StateBackend
 from langchain_core.tools import tool
 
+from adapters.outbound.agent.recommendation.logic.influencer_profile import (
+    check_engagement_rate_unit,
+)
 from adapters.outbound.agent.recommendation.ports.analysis_port import LLMAnalysisClient
 from adapters.outbound.agent.recommendation.logic.tool_helpers import (
     REFERENCE_TODAY,
@@ -83,6 +86,12 @@ def build_recommendation_tools(
         """
         all_profiles = repo.get_all_influencers()
         total = repo.count_all()
+
+        # 리포지토리 데이터가 파이프라인에 들어오는 유일한 지점 — 참여율 단위를 여기서 못 박는다.
+        # (비율 0.0376이 퍼센트 자리에 들어오면 절대 임계값 비교가 통째로 뒤집힌다)
+        unit_problem = check_engagement_rate_unit(all_profiles)
+        if unit_problem:
+            return unit_problem
 
         # 1) 계정 활동 상태 점검
         active = [p for p in all_profiles if passes_activity(p, REFERENCE_TODAY)]
