@@ -353,6 +353,48 @@ def ad_ratio_high_threshold() -> float:
     return _AD_RATIO_HIGH
 
 
+# ============================================================
+# 참여율 '낮음' 하한 — 팔로워 구간별 (단위: 퍼센트. 3.76 == 3.76%)
+# ============================================================
+# 왜 구간별인가: ER은 팔로워 수와 역상관이라 단일 기준을 쓰면 큰 계정이 '반응이 나빠서'가 아니라
+# '커서' 잘린다. 선택지 이름도 '팔로워 수 **대비**'다.
+#
+# 근거(2026-08 조사): HypeAuditor 인스타 7,600만 계정의 (좋아요+댓글)/팔로워 평균 —
+#   나노 2.19%(2023)→1.73%(2024) / 1만~5만 0.99% / 5만~50만 0.86% / 100만+ 0.94%.
+# 각 구간 평균의 **약 절반**을 하한으로 잡았다. 평균 자체를 컷으로 쓰면 정의상 후보 절반이
+# 사라지고(ER 분포는 롱테일이라 실제론 더), '허수로 의심되는 수준만 제거'라는 목적과 어긋난다.
+#
+# ⚠️ 이 값은 '품질 기준선'이 아니라 **허수 의심 하한선**이다. 통과 = 참여율이 좋다는 뜻이 아니며,
+#    실제 변별은 랭킹(min-max 정규화된 eng_rate)이 한다.
+# ⚠️ 기준연도 2023~2024. ER은 매년 14~24% 하락 중이라 방치하면 점점 공격적이 된다 — 최소 연 1회 재보정.
+# ⚠️ 팔로워 분모 산식 전용 수치다. 도달/조회수 분모 벤치마크(3~10배 큼)를 여기 섞지 말 것.
+_MIN_ER_PCT_NANO = 1.0  # ~1만
+_MIN_ER_PCT_MICRO = 0.5  # 1만~10만
+_MIN_ER_PCT_MACRO = 0.4  # 10만~
+# 구간 경계는 UI(app.py FOLLOWER_TIER_OPTIONS)의 '나노 1만 이하 / 마이크로 10만 이하'와 맞춘다.
+_TIER_NANO_MAX = 10_000
+_TIER_MICRO_MAX = 100_000
+
+
+def min_engagement_rate_pct(follower_count: int) -> float:
+    """팔로워 구간에 해당하는 참여율 하한(%)."""
+    if follower_count <= _TIER_NANO_MAX:
+        return _MIN_ER_PCT_NANO
+    if follower_count <= _TIER_MICRO_MAX:
+        return _MIN_ER_PCT_MICRO
+    return _MIN_ER_PCT_MACRO
+
+
+def has_low_engagement(profile: InfluencerProfile) -> bool:
+    """팔로워 구간 기준 대비 참여율이 비정상적으로 낮으면 True.
+
+    engagement_rate == 0은 '낮다'가 아니라 **'수집 안 됨'**이다(필드 기본값이 0.0).
+    그대로 비교하면 참여율 데이터가 없는 프로필이 전원 하드 제외되므로 0 초과만 판정한다.
+    """
+    er = profile.engagement_rate
+    return 0 < er < min_engagement_rate_pct(profile.follower_count)
+
+
 # 프로필의 원천 지표로부터 광고 피로도·성과 안정성 등 파생 정량 지표를 계산.
 def compute_quantitative_metrics(profile: InfluencerProfile) -> dict:
     """DB 저장 크롤링 데이터로 정량 지표 산출 (실시간 크롤링 없음)."""

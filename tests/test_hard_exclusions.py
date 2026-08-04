@@ -23,6 +23,7 @@ from adapters.outbound.agent.recommendation.ports.repository_port import (
 )
 
 _AD_RATIO_TYPE = "광고 게시물 비율이 높은 계정"
+_LOW_ER_TYPE = "팔로워 수 대비 참여율이 낮은 계정"
 _THRESHOLD = scoring.ad_ratio_high_threshold()  # 40.0
 
 
@@ -50,9 +51,12 @@ def vfs(monkeypatch) -> dict[str, Any]:
 
 
 def _profile(iid: str, *, ad_ratio: float = 10.0, content_flag: bool = False,
-             reputation: str = "clean") -> InfluencerProfile:
+             reputation: str = "clean", followers: int = 50_000,
+             er: float = 5.0) -> InfluencerProfile:
+    """기본값은 어떤 필터에도 안 걸리는 '정상' 프로필 — 각 테스트가 관심 있는 값만 덮어쓴다."""
     return InfluencerProfile(
-        influencer_id=iid, screen_name=f"@{iid}", follower_count=50_000, category="beauty",
+        influencer_id=iid, screen_name=f"@{iid}", follower_count=followers, category="beauty",
+        engagement_rate=er,
         ad_post_ratio=ad_ratio, content_flag=content_flag, reputation_flag=reputation,  # type: ignore[arg-type]
     )
 
@@ -109,6 +113,69 @@ class Test광고비율_하드제외:
         """경고(ad_ratio_high)와 하드 제외가 서로 다른 기준을 쓰면 설명할 수 없는 결과가 나온다."""
         assert scoring.has_high_ad_ratio(_profile("a", ad_ratio=_THRESHOLD)) is True
         assert scoring.has_high_ad_ratio(_profile("b", ad_ratio=_THRESHOLD - 0.1)) is False
+
+
+class Test참여율_하드제외:
+    """'팔로워 수 대비 참여율이 낮은 계정' — 구간별 하한(나노 1.0 / 마이크로 0.5 / 매크로 0.4%).
+
+    ⚠️ mock 13명(ER 2.1~6.8%)으로는 이 필터가 한 명도 자르지 않는다. mock의 ER 스케일이
+    실제 팔로워 분모 벤치마크(0.86~2.19%)보다 3~5배 높게 생성돼 있어서다. 그래서 여기서는
+    저ER 픽스처를 직접 만들어 검증한다 — 임계값을 mock에 맞춰 올리면 후보가 90% 사라진다.
+    """
+
+    @pytest.mark.parametrize(
+        "followers, er, excluded_expected",
+        [
+            # 나노(1만 이하) 하한 1.0%
+            (9_000, 0.9, True),
+            (9_000, 1.0, False),   # 경계는 '미만'만 제외
+            (9_000, 1.1, False),
+            # 마이크로(10만 이하) 하한 0.5%
+            (50_000, 0.4, True),
+            (50_000, 0.5, False),
+            # 매크로(10만 초과) 하한 0.4%
+            (600_000, 0.3, True),
+            (600_000, 0.4, False),
+        ],
+    )
+    def test_구간별_하한_미만이면_제외된다(self, vfs, followers, er, excluded_expected):
+        excluded = _run(vfs, [_profile("x", followers=followers, er=er)],
+                        exclude_types=[_LOW_ER_TYPE])
+        assert ("x" in excluded) is excluded_expected
+
+    def test_같은_참여율이라도_팔로워_구간에_따라_갈린다(self, vfs):
+        """이 필터의 핵심 — ER 0.45%는 마이크로에선 '낮음'이지만 매크로에선 정상이다."""
+        excluded = _run(
+            vfs,
+            [_profile("micro", followers=50_000, er=0.45),
+             _profile("macro", followers=600_000, er=0.45)],
+            exclude_types=[_LOW_ER_TYPE],
+        )
+        assert "micro" in excluded
+        assert "macro" not in excluded
+
+    def test_참여율이_0이면_미수집으로_보고_제외하지_않는다(self, vfs):
+        """engagement_rate 기본값이 0.0이라 '0 < er' 게이트가 없으면 데이터 없는 프로필이 전멸한다."""
+        excluded = _run(vfs, [_profile("nodata", er=0.0)], exclude_types=[_LOW_ER_TYPE])
+        assert excluded == {}
+
+    def test_고르지_않으면_제외되지_않는다(self, vfs):
+        excluded = _run(vfs, [_profile("low", followers=50_000, er=0.2)], exclude_types=[])
+        assert excluded == {}
+
+    def test_제외_사유에_참여율과_구간_기준이_드러난다(self, vfs):
+        excluded = _run(vfs, [_profile("low", followers=50_000, er=0.2)],
+                        exclude_types=[_LOW_ER_TYPE])
+        assert excluded["low"]["reason"] == "engagement_low"
+        assert "0.2%" in excluded["low"]["detail"]
+        assert "0.5%" in excluded["low"]["detail"]  # 적용된 구간 기준
+
+    def test_mock_13명은_아무도_잘리지_않는다(self, vfs):
+        """조사 결론 고정 — mock ER 분포로는 이 필터가 발동하지 않는다(임계값이 잘못된 게 아님)."""
+        from adapters.outbound.agent.recommendation.adapters.mocks import make_mock_influencers
+
+        profiles = make_mock_influencers()
+        assert not [p for p in profiles if scoring.has_low_engagement(p)]
 
 
 class Test기본_안전필터와의_관계:

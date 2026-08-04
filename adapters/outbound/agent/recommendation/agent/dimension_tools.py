@@ -216,8 +216,9 @@ def build_recommendation_tools(
 
         제거 사유: ① 콘텐츠 플래그(선정적/자극적), ② 평판 danger(심각한 논란) — 이 둘은
         브랜드 세이프티 기본값이라 광고주 선택과 무관하게 항상 적용.
-        ③ 경쟁사 광고 이력, ④ 광고 게시물 비율 높음(기준 40% 이상) — 이 둘은 brief의
-        exclude_types에 해당 항목이 있을 때만 적용.
+        ③ 경쟁사 광고 이력, ④ 광고 게시물 비율 높음(기준 40% 이상),
+        ⑤ 팔로워 대비 참여율 낮음(구간별 하한 미만) — 이 셋은 brief의 exclude_types에
+        해당 항목이 있을 때만 적용.
         /candidates.json이 먼저 존재해야 한다. 점수가 아니라 '제외 대상'만 표시한다.
         """
         # 1) 후보풀 로드 (전제: build_candidate_pool 선행)
@@ -231,6 +232,7 @@ def build_recommendation_tools(
         exclude = set(brief.get("exclude_types") or [])
         check_competitor = "최근 경쟁사 광고 이력이 있는 계정" in exclude
         check_ad_ratio = "광고 게시물 비율이 높은 계정" in exclude
+        check_low_er = "팔로워 수 대비 참여율이 낮은 계정" in exclude
 
         # 3) 후보별 결격 사유 판정 (우선순위: 콘텐츠 플래그 → 평판 danger → 경쟁사 이력)
         excluded: list = []
@@ -249,6 +251,11 @@ def build_recommendation_tools(
                 reason, detail = "ad_ratio_high", (
                     f"광고 게시물 비율 {p.ad_post_ratio}% "
                     f"(기준 {scoring.ad_ratio_high_threshold()}% 이상)"
+                )
+            elif check_low_er and scoring.has_low_engagement(p):
+                reason, detail = "engagement_low", (
+                    f"참여율 {p.engagement_rate}% (팔로워 {p.follower_count:,}명 구간 기준 "
+                    f"{scoring.min_engagement_rate_pct(p.follower_count)}% 미만)"
                 )
             if reason:  # 하나라도 걸리면 제외 목록에 추가
                 excluded.append({
