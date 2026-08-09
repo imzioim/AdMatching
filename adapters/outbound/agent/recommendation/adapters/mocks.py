@@ -20,6 +20,18 @@
 - `ad_engagement_rate`는 `engagement_rate`와 **같은 배율**로 조정할 것.
   광고 피로도가 `1 - ad_engagement_rate / engagement_rate`라 한쪽만 바꾸면
   ad_fatigue_high 엣지케이스가 조용히 사라진다.
+- `avg_comment_count`도 같은 배율로. (참여수 대비 비중 자체가 실제보다 3~5배 높다는
+  지적이 있으나 별도 과제로 둔다 — 지금은 비중을 악화시키지만 않으면 된다.)
+
+기준으로 삼는 벤치마크
+----------------------
+**분모가 팔로워인 자료만** 쓴다. 웹에 흔한 "나노 4~8%"류는 분모가 리치(reach)다 —
+Later가 자기 표에 `(좋아요+댓글+저장+공유)/리치`라고 명시해 두었고, 산식을 안 밝힌
+표들도 100만+ 구간이 반등하는 비단조 형태면 리치 계열로 본다.
+팔로워 분모 자료: Socialinsider 플랫폼 평균 0.48%(35M 게시물, 산식 명시),
+HypeAuditor 나노 1.78~2.19%. 그래서 나노 더미(inf_009)는 3.33%로 둔다 —
+벤치마크 상위 꼬리('예외적으로 좋은 나노')에 해당하는 값이다.
+※ HypeAuditor는 주 분모를 조회수로 바꿨다. 인용 전에 산식을 확인할 것.
 """
 
 from datetime import date
@@ -198,14 +210,16 @@ def make_mock_influencers() -> list[InfluencerProfile]:
             category="beauty",
             last_post_date=date(2026, 6, 3),
             last_crawled_at=_RECENT,
-            engagement_rate=6.67,
-            avg_engagement_count=600,
-            avg_comment_count=90,
+            engagement_rate=3.33,
+            avg_engagement_count=300,
+            avg_comment_count=45,
             post_frequency=18,
             ad_post_ratio=10.0,
-            ad_engagement_rate=5.98,
+            ad_engagement_rate=2.99,
             ad_post_count=2,  # < 3 → 신뢰도 낮음 warning
-            recent_post_engagements=(550, 600, 620, 580, 650),
+            # 나노는 절대 참여수가 작아 게시물 간 변동이 가장 큰 티어다(알고리즘 노출 편차).
+            # 평균 300·중앙값 300은 유지하되 폭을 넓혔다 — 성과 안정성 1.0은 그대로.
+            recent_post_engagements=(180, 250, 300, 340, 430),
             reputation_flag="clean",
         ),
         # 10. 매크로 (라이프, ~600k) — 소액 예산엔 budget_outlier

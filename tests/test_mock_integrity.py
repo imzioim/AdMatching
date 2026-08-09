@@ -114,7 +114,7 @@ class Test분포가_현실적이다:
         정확한 값을 고정하는 게 아니라, 예전처럼 3~5배 부풀어도 아무도 모르는 상태를 막는 것이다.
         """
         rates = [p.engagement_rate for p in _PROFILES if p.engagement_rate > 0]
-        assert max(rates) < 10.0, "나노라도 10%를 넘으면 단위나 산식을 의심할 것"
+        assert max(rates) < 5.0, "나노라도 5%를 넘으면 리치 분모 자료를 베꼈는지 의심할 것"
         micro_and_up = [
             p.engagement_rate for p in _PROFILES
             if p.engagement_rate > 0 and p.follower_count > 10_000
