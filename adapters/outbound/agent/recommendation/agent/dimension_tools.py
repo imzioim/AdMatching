@@ -365,16 +365,31 @@ def build_recommendation_tools(
         # 후보 1명의 여러 차원 점수를 한 dict로 합치는 헬퍼 (누락 값은 중립 0.5)
         def _info(c: dict) -> dict:
             iid = c["influencer_id"]
-            bfit = budget.get(iid, {}).get("budget_fit", {})
+            b = budget.get(iid, {})
+            bfit = b.get("budget_fit", {})
+            bf = brandfit.get(iid, {}).get("brand_fit", {})
+            sf = safety.get(iid, {})
+            q = quant.get(iid, {})
             return {
                 "influencer_id": iid,
                 "screen_name": c["screen_name"],
                 "base_score": c["base_score"],
-                "brand_fit_score": brandfit.get(iid, {}).get("brand_fit", {}).get("score", 0.5),
-                "brand_safety_score": safety.get(iid, {}).get("score", 0.5),  # 없으면 중립
+                "brand_fit_score": bf.get("score", 0.5),
+                "brand_safety_score": sf.get("score", 0.5),  # 없으면 중립
                 "budget_status": bfit.get("status", c["budget_status"]),
                 "negotiation_flag": bfit.get("negotiation_flag", False),
-                "warnings": [w["flag"] for w in quant.get(iid, {}).get("warnings", [])],
+                "warnings": [w["flag"] for w in q.get("warnings", [])],
+                # ── 아래는 리포트가 '왜 이 점수인지'를 설명하는 데 쓰는 근거. 새로 계산하지 않고
+                #    이미 읽어 둔 차원 파일에서 그대로 꺼낸다. 추천 레코드에만 싣는다(tier1은 제외 —
+                #    최대 수십~수백 명이라 붙이면 출력이 한 자릿수 배로 커진다).
+                "score_breakdown": c.get("score_breakdown"),        # 선발 점수 3분해
+                "metrics": q.get("metrics"),                        # 참여율·광고피로도·성과안정성 등
+                "warning_details": q.get("warnings", []),           # flag + 사람이 읽을 message
+                "brand_fit_judgment": bf.get("judgment"),
+                "brand_fit_summary": bf.get("summary"),
+                "brand_safety_judgment": sf.get("judgment"),
+                "brand_safety_summary": sf.get("summary"),
+                "estimated_cost": b.get("final", {}).get("final_cost"),  # 기간 반영 최종 추정 단가(원)
             }
 
         # 최종 추천 레코드 1건(dict)을 조립하는 헬퍼
@@ -387,6 +402,15 @@ def build_recommendation_tools(
                 "brand_safety_score": info["brand_safety_score"],
                 "warning_count": wc, "warning_deduction": wd,
                 "budget_status": info["budget_status"], "negotiation_flag": info["negotiation_flag"],
+                # 판단 근거 (리포트용) — 점수만으로는 '왜'를 설명할 수 없다
+                "score_breakdown": info["score_breakdown"],
+                "metrics": info["metrics"],
+                "warnings": info["warning_details"],
+                "brand_fit_judgment": info["brand_fit_judgment"],
+                "brand_fit_summary": info["brand_fit_summary"],
+                "brand_safety_judgment": info["brand_safety_judgment"],
+                "brand_safety_summary": info["brand_safety_summary"],
+                "estimated_cost": info["estimated_cost"],
             }
 
         # 4) 하드제외 후보를 빼고 후보별 최종 점수 산출 → 내림차순 정렬

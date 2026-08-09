@@ -327,6 +327,20 @@ class FinalRecommendation(TypedDict):
     warning_deduction: float
     budget_status: BudgetStatus
     negotiation_flag: bool
+    # ── 판단 근거 (리포트용) ─────────────────────────────────────────
+    # 리포트 agent가 '왜 제외됐는지 / 왜 이 점수인지'를 설명하려면 점수만으로는 부족하다.
+    # 값은 전부 각 차원 도구가 이미 만들어 둔 것이라 새로 계산하지 않는다.
+    # 무거운 원본(tone_analysis·creative_analysis·reputation_risk·legal_risk 전체)은 싣지 않고
+    # 사람이 읽을 수 있는 한 줄 요약(summary)과 판정만 담는다 — supervisor LLM 컨텍스트를
+    # 통과하는 값이라 벌크를 넣으면 이 아키텍처의 'LLM엔 요약만' 원칙이 깨진다.
+    score_breakdown: Optional[ScoreBreakdown]  # 선발 점수 3분해(제품적합·광고목표·우선요소)
+    metrics: Optional[QuantitativeMetrics]  # 참여율·광고피로도·성과안정성 등
+    warnings: list[WarningFlag]  # flag + 사람이 읽을 message (tier1은 flag 문자열만 — 크기 때문)
+    brand_fit_judgment: Optional[str]  # 적합 / 보통 / 부적합
+    brand_fit_summary: Optional[str]
+    brand_safety_judgment: Optional[str]  # 안전 / 주의 / 위험
+    brand_safety_summary: Optional[str]
+    estimated_cost: Optional[int]  # 게시 유지 기간까지 반영한 최종 추정 단가(원)
 
 
 # 대기 1순위 — 평가는 통과했으나 최종 순위에 밀린 후보 (탈락 아님)
