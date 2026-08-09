@@ -41,6 +41,7 @@ def call_recommendation_agent(
     post_duration: str = "1개월",
     exclude_types: list[str] = None,
     budget: str = None,
+    competitor_brands: list[str] = None,
 ) -> str:
     """추천 Agent를 호출하여 인플루언서 추천 결과를 반환합니다. (현재 Mock)
 
@@ -60,6 +61,7 @@ def call_recommendation_agent(
         content_format: 콘텐츠 형식 (피드/릴스/스토리)
         post_duration: 계약 기간 (1개월/3개월/6개월/1년)
         exclude_types: 제외할 인플루언서 유형 목록 (하드 필터)
+        competitor_brands: 광고주가 지정한 경쟁사 브랜드명 목록
     """
     mock_recommendations = [
         {

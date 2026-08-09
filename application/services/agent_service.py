@@ -35,6 +35,8 @@ class AgentInput:
     content_format: List[str] = field(default_factory=list)
     post_duration: str = ""
     exclude_types: List[str] = field(default_factory=list)
+    # 광고주가 직접 지정한 경쟁사 브랜드명. '경쟁사 광고 이력' 제외를 고른 경우에만 의미가 있다.
+    competitor_brands: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -296,6 +298,7 @@ ad_goal: {agent_input.ad_goal}
 content_format: {agent_input.content_format or ["피드"]}
 post_duration: {agent_input.post_duration or "1개월"}
 exclude_types: {agent_input.exclude_types}
+competitor_brands: {agent_input.competitor_brands}
 
 ## 참고 정보
 선호 팔로워 규모: {follower_str} (참고용, 추천 에이전트에 직접 반영되지 않음)

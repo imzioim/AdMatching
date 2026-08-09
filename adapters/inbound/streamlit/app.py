@@ -220,6 +220,16 @@ def main():
                 "자극적·선정적 콘텐츠 / 최근 논란·부정 이슈 / 최근 90일간 게시 없음"
             ),
         )
+        # '경쟁사 광고 이력' 제외는 경쟁사가 누구인지 알아야 판정할 수 있다. 같은 업종이라고
+        # 경쟁사인 것도 아니라(스킨케어 vs 색조) 추론하지 않고 광고주에게 직접 받는다.
+        competitor_input = st.text_input(
+            "경쟁사 브랜드명",
+            placeholder="예: 내추럴뷰티, 뷰티컴퍼니",
+            help="쉼표로 구분해 입력해주세요. '최근 경쟁사 광고 이력이 있는 계정'을 "
+                 "제외 유형으로 고른 경우, 여기 적은 브랜드와 협업한 이력이 있는 인플루언서를 제외합니다.",
+            disabled="최근 경쟁사 광고 이력이 있는 계정" not in exclude_types,
+        )
+        competitor_brands = [b.strip() for b in competitor_input.split(",") if b.strip()]
 
     st.markdown("")
 
@@ -256,6 +266,7 @@ def main():
             content_format=content_format,
             post_duration=post_duration_val,
             exclude_types=exclude_types,
+            competitor_brands=competitor_brands,
         )
 
         # 도구명 → 사람이 읽기 쉬운 라벨

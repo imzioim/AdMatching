@@ -110,6 +110,7 @@ def create_parse_ad_request_tool(llm: Any):
         content_format: list[str] = None,
         post_duration: str = "",
         exclude_types: list[str] = None,
+        competitor_brands: list[str] = None,
     ) -> str:
         """광고 텍스트에서 카테고리, 플랫폼, 타겟 오디언스, 광고 테마, 콘텐츠 톤을 추출합니다.
         구조화된 입력값은 그대로 결과에 포함하여 반환합니다.
@@ -125,6 +126,7 @@ def create_parse_ad_request_tool(llm: Any):
             content_format: 콘텐츠 형식 (피드/릴스/스토리, 기본값: 피드)
             post_duration: 계약 기간 (1개월/3개월/6개월/1년, 기본값: 1개월)
             exclude_types: 제외할 인플루언서 유형 목록
+            competitor_brands: 광고주가 지정한 경쟁사 브랜드명 목록 ('경쟁사 광고 이력' 제외에 사용)
 
         Returns:
             파싱 결과 + 구조화 값이 담긴 JSON 문자열
@@ -157,6 +159,7 @@ def create_parse_ad_request_tool(llm: Any):
                 "content_format": content_format or ["피드"],
                 "post_duration": post_duration or "1개월",
                 "exclude_types": exclude_types or [],
+                "competitor_brands": competitor_brands or [],
             },
             ensure_ascii=False,
         )

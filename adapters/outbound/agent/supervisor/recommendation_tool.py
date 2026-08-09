@@ -50,6 +50,7 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
         post_duration: str = "1개월",
         exclude_types: Optional[list[str]] = None,
         budget: Optional[str] = None,
+        competitor_brands: Optional[list[str]] = None,
     ) -> str:
         """추천 Agent를 호출하여 인플루언서 추천 결과를 반환합니다.
 
@@ -68,6 +69,9 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
             content_format: 콘텐츠 형식 (피드/릴스/스토리)
             post_duration: 계약 기간 (1개월/3개월/6개월/1년)
             exclude_types: 제외할 인플루언서 유형 목록 (하드 필터)
+            competitor_brands: 광고주가 지정한 경쟁사 브랜드명 목록. '최근 경쟁사 광고 이력이 있는
+                계정'을 제외 유형으로 고른 경우, 이 브랜드와 협업 이력이 있는 후보가 제외된다.
+                목록이 비어 있으면 해당 필터는 적용되지 않는다.
             budget: 예산 구간 라벨(예: "10만~50만원"). 주어지면 budget_max보다 우선(무손실).
         """
         # map_input이 필요로 하는 평면 입력. 없는 리스트 인자는 []/None으로 정규화한다.
@@ -86,6 +90,7 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
             "post_duration": post_duration,
             "content_tone": content_tone,
             "exclude_types": exclude_types,
+            "competitor_brands": competitor_brands,
             # 추천 미사용(map_input이 무시) — supervisor 계약 유지를 위해 전달
             "target_audience": target_audience,
             "ad_themes": ad_themes,

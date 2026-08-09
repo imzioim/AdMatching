@@ -55,7 +55,7 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 아래 값을 반드시 함께 전달하세요.
 
 - `ad_concept`, `ad_item`, `advertiser` — 자연어 입력 (LLM이 분석)
-- `ad_goal`, `priority_factors`, `budget`, `budget_max`, `content_format`, `post_duration`, `exclude_types` — 구조화 입력 (그대로 결과에 포함됨)
+- `ad_goal`, `priority_factors`, `budget`, `budget_max`, `content_format`, `post_duration`, `exclude_types`, `competitor_brands` — 구조화 입력 (그대로 결과에 포함됨)
 
 구조화 입력은 사용자 메시지의 `## 구조화 입력` 블록에 그대로 들어 있습니다. **하나도 빠뜨리지 말고 전달하세요.**
 전달하지 않은 값은 기본값(`content_format`=`["피드"]`, `post_duration`=`"1개월"`, `exclude_types`=`[]`)으로 덮여
@@ -82,7 +82,7 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 원본 입력을 다시 읽지 마세요. 결과 JSON에 필요한 모든 값이 포함되어 있습니다.
 
 - 필수: `target_categories`, `preferred_platforms`
-- 선택: `budget`, `budget_max`, `priority_factors`, `ad_goal`, `target_audience`, `ad_themes`, `content_tone`, `content_format`, `post_duration`, `exclude_types`
+- 선택: `budget`, `budget_max`, `priority_factors`, `ad_goal`, `target_audience`, `ad_themes`, `content_tone`, `content_format`, `post_duration`, `exclude_types`, `competitor_brands`
 
 ※ 팔로워 범위는 별도로 전달하지 않습니다. 예산이 팔로워 상한을 자동 결정합니다.
 
