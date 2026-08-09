@@ -360,9 +360,11 @@ def ad_ratio_high_threshold() -> float:
 # '커서' 잘린다. 선택지 이름도 '팔로워 수 **대비**'다.
 #
 # 근거(2026-08 조사): HypeAuditor 인스타 7,600만 계정의 (좋아요+댓글)/팔로워 평균 —
-#   나노 2.19%(2023)→1.73%(2024) / 1만~5만 0.99% / 5만~50만 0.86% / 100만+ 0.94%.
+#   나노 2.19%(2023)→1.73%(2024) / 1만~5만 0.99% / 5만~50만 0.86% / 50만~100만 0.87% / 100만+ 0.94%.
 # 각 구간 평균의 **약 절반**을 하한으로 잡았다. 평균 자체를 컷으로 쓰면 정의상 후보 절반이
 # 사라지고(ER 분포는 롱테일이라 실제론 더), '허수로 의심되는 수준만 제거'라는 목적과 어긋난다.
+# ⚠️ 자료는 구간별 '평균'만 준다. 분포를 몰라 '절반'이 하위 몇 %인지는 알 수 없다 —
+#    실제 후보풀의 ER 분포를 보고 재조정할 것.
 #
 # ⚠️ 이 값은 '품질 기준선'이 아니라 **허수 의심 하한선**이다. 통과 = 참여율이 좋다는 뜻이 아니며,
 #    실제 변별은 랭킹(min-max 정규화된 eng_rate)이 한다.
@@ -370,10 +372,16 @@ def ad_ratio_high_threshold() -> float:
 # ⚠️ 팔로워 분모 산식 전용 수치다. 도달/조회수 분모 벤치마크(3~10배 큼)를 여기 섞지 말 것.
 _MIN_ER_PCT_NANO = 1.0  # ~1만
 _MIN_ER_PCT_MICRO = 0.5  # 1만~10만
-_MIN_ER_PCT_MACRO = 0.4  # 10만~
-# 구간 경계는 UI(app.py FOLLOWER_TIER_OPTIONS)의 '나노 1만 이하 / 마이크로 10만 이하'와 맞춘다.
+_MIN_ER_PCT_MACRO = 0.4  # 10만~100만
+# 메가(100만+)는 평균이 되레 반등한다(10만~50만 0.86 / 50만~100만 0.87 / 100만+ 0.94). 절반 규칙대로면
+# 0.47이지만, 대형 계정은 잘못 자를 때 손실이 커서 매크로와 같은 폭만큼 관대하게 낮춰 0.45로 둔다.
+# 매크로와 0.05%p 차이라 실질 영향은 작다 — 구간을 나눈 주 목적은 UI(FOLLOWER_TIER_OPTIONS)와
+# 용어를 맞춰 '메가'가 매크로에 조용히 섞이지 않게 하는 것이다.
+_MIN_ER_PCT_MEGA = 0.45  # 100만~
+# 구간 경계는 UI(app.py FOLLOWER_TIER_OPTIONS)의 나노/마이크로/매크로/메가와 맞춘다.
 _TIER_NANO_MAX = 10_000
 _TIER_MICRO_MAX = 100_000
+_TIER_MACRO_MAX = 1_000_000
 
 
 def min_engagement_rate_pct(follower_count: int) -> float:
@@ -382,7 +390,9 @@ def min_engagement_rate_pct(follower_count: int) -> float:
         return _MIN_ER_PCT_NANO
     if follower_count <= _TIER_MICRO_MAX:
         return _MIN_ER_PCT_MICRO
-    return _MIN_ER_PCT_MACRO
+    if follower_count <= _TIER_MACRO_MAX:
+        return _MIN_ER_PCT_MACRO
+    return _MIN_ER_PCT_MEGA
 
 
 def has_low_engagement(profile: InfluencerProfile) -> bool:
