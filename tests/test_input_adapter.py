@@ -152,7 +152,7 @@ class TestProductText:
 
 class TestExcludeTypes:
     def test_그대로_전달된다(self):
-        types = ["최근 논란 또는 부정 이슈가 확인된 계정"]
+        types = ["광고 게시물 비율이 높은 계정"]
         assert map_input(_req(exclude_types=types))["exclude_types"] == types
 
     def test_없으면_None(self):
