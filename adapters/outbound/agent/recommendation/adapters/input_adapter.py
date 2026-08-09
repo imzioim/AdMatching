@@ -45,6 +45,8 @@ class RecommendationRequest(TypedDict, total=False):
     max_followers: Optional[int]
     # 추천 sub-agent 요청 항목 (협의 중 — 없으면 무시)
     exclude_types: Optional[list[str]]
+    # 광고주가 직접 지정한 경쟁사 브랜드명. 없으면 경쟁사 하드 필터는 적용되지 않는다.
+    competitor_brands: Optional[list[str]]
     # 세부 조건 (선택) — CampaignInput 세부조건과 대응.
     # content_format은 supervisor UI 표시 라벨(한글)이라 map_input에서 코드로 정규화한다.
     content_format: Optional[list[str]]
@@ -162,4 +164,5 @@ def map_input(req: RecommendationRequest) -> CampaignInput:
         "post_duration": req.get("post_duration") or None,  # 스토리 전용 "" → None
         "brand_tone": req.get("content_tone"),  # supervisor content_tone → 내부 brand_tone
         "exclude_types": req.get("exclude_types"),
+        "competitor_brands": req.get("competitor_brands"),
     })

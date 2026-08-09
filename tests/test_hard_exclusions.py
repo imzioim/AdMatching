@@ -1,11 +1,11 @@
 """check_hard_exclusions — 광고주가 고른 제외 유형이 실제로 후보를 걸러내는지.
 
-배경: exclude_types 선택지는 9개인데, 오랫동안 광고주 선택으로 실제 제외되는 항목이
-하나도 없었다(경쟁사 이력은 판정 함수 `detect_competitor`의 내용이 비어 있어 항상 False). '광고 게시물 비율이
-높은 계정'을 첫 번째 선택 반영 항목으로 구현하면서, 그 동작을 여기서 고정한다.
-
-임계값은 경고(ad_ratio_high)와 같은 `scoring._AD_RATIO_HIGH`를 쓴다 — 새 매직넘버를
-만들지 않고 술어(`has_high_ad_ratio`)만 공개해 한 곳에서 관리한다.
+배경: exclude_types 선택지 9개 중 광고주 선택으로 실제 제외되는 항목이 하나도 없던 시절이
+길었다. 지금은 셋이 동작하며, 각각의 판정 기준을 여기서 고정한다.
+  - 광고 비율: 경고(ad_ratio_high)와 **같은** 임계값(scoring._AD_RATIO_HIGH)을 쓴다.
+    둘이 다른 기준을 쓰면 설명할 수 없는 결과가 나오므로 술어만 공개해 한 곳에서 관리한다.
+  - 참여율: 팔로워 구간별 하한(벤치마크 평균의 절반).
+  - 경쟁사: 광고주가 지정한 브랜드 목록과 협업 이력을 대조. 카테고리로 추론하지 않는다.
 """
 
 from typing import Any, Optional
@@ -24,6 +24,7 @@ from adapters.outbound.agent.recommendation.ports.repository_port import (
 
 _AD_RATIO_TYPE = "광고 게시물 비율이 높은 계정"
 _LOW_ER_TYPE = "팔로워 수 대비 참여율이 낮은 계정"
+_COMPETITOR_TYPE = "최근 경쟁사 광고 이력이 있는 계정"
 _THRESHOLD = scoring.ad_ratio_high_threshold()  # 40.0
 
 
@@ -52,27 +53,41 @@ def vfs(monkeypatch) -> dict[str, Any]:
 
 def _profile(iid: str, *, ad_ratio: float = 10.0, content_flag: bool = False,
              reputation: str = "clean", followers: int = 50_000,
-             er: float = 5.0) -> InfluencerProfile:
+             er: float = 5.0, collabs: tuple[str, ...] = ()) -> InfluencerProfile:
     """기본값은 어떤 필터에도 안 걸리는 '정상' 프로필 — 각 테스트가 관심 있는 값만 덮어쓴다."""
     return InfluencerProfile(
         influencer_id=iid, screen_name=f"@{iid}", follower_count=followers, category="beauty",
-        engagement_rate=er,
+        engagement_rate=er, collaborated_brands=collabs,
         ad_post_ratio=ad_ratio, content_flag=content_flag, reputation_flag=reputation,  # type: ignore[arg-type]
     )
 
 
 def _run(vfs: dict[str, Any], profiles: list[InfluencerProfile],
-         exclude_types: Optional[list[str]] = None) -> dict[str, dict]:
+         exclude_types: Optional[list[str]] = None,
+         competitor_brands: Optional[list[str]] = None) -> dict[str, dict]:
     """check_hard_exclusions를 단독 실행하고 {influencer_id: 제외항목} 으로 돌려준다."""
     vfs["/candidates.json"] = [
         {"influencer_id": p.influencer_id, "screen_name": p.screen_name,
          "base_score": 0.5, "budget_status": "budget_fit"}
         for p in profiles
     ]
-    brief = {"budget": "100만~300만원", "brand": "그린코스메틱", "exclude_types": exclude_types}
+    brief = {"budget": "100만~300만원", "brand": "그린코스메틱", "exclude_types": exclude_types,
+             "competitor_brands": competitor_brands}
     tools = build_recommendation_tools(_FakeRepo(profiles), brief, llm_client=None)  # type: ignore[arg-type]
     next(t for t in tools if t.name == "check_hard_exclusions").invoke({})
     return {e["influencer_id"]: e for e in vfs["/excluded.json"]}
+
+
+def _summary(vfs: dict[str, Any], profiles: list[InfluencerProfile], **kw) -> str:
+    """_run과 같되 tool의 요약 문자열을 돌려준다(LLM에게 보고되는 내용)."""
+    vfs["/candidates.json"] = [
+        {"influencer_id": p.influencer_id, "screen_name": p.screen_name,
+         "base_score": 0.5, "budget_status": "budget_fit"}
+        for p in profiles
+    ]
+    brief = {"budget": "100만~300만원", "brand": "그린코스메틱", **kw}
+    tools = build_recommendation_tools(_FakeRepo(profiles), brief, llm_client=None)  # type: ignore[arg-type]
+    return next(t for t in tools if t.name == "check_hard_exclusions").invoke({})
 
 
 class Test광고비율_하드제외:
@@ -179,6 +194,71 @@ class Test참여율_하드제외:
 
         profiles = make_mock_influencers()
         assert not [p for p in profiles if scoring.has_low_engagement(p)]
+
+
+class Test경쟁사_하드제외:
+    """광고주가 지정한 경쟁사 목록과 협업 이력을 대조한다.
+
+    카테고리로 추론하지 않는 이유: classify_brand_category는 브랜드명에 카테고리 단어가
+    들어있는지만 보므로 '내추럴뷰티'는 걸리고 '퓨어스킨'은 안 걸린다 — 판정이 작명에 좌우된다.
+    """
+
+    def test_지정한_경쟁사와_협업했으면_제외된다(self, vfs):
+        excluded = _run(
+            vfs,
+            [_profile("rival", collabs=("내추럴뷰티",)), _profile("clean", collabs=("데일리룩",))],
+            exclude_types=[_COMPETITOR_TYPE],
+            competitor_brands=["내추럴뷰티"],
+        )
+        assert "rival" in excluded
+        assert excluded["rival"]["reason"] == "competitor_detected"
+        assert "clean" not in excluded
+
+    @pytest.mark.parametrize(
+        "collab, target",
+        [
+            ("내추럴 뷰티", "내추럴뷰티"),      # 협업 이력에 공백
+            ("내추럴뷰티", "내추럴 뷰티"),      # 입력에 공백
+            ("NaturalBeauty", "naturalbeauty"),  # 대소문자
+            ("그린코스메틱 코리아", "그린코스메틱"),  # 부분 포함(법인명 꼬리표)
+        ],
+    )
+    def test_표기가_달라도_매칭된다(self, vfs, collab, target):
+        excluded = _run(vfs, [_profile("x", collabs=(collab,))],
+                        exclude_types=[_COMPETITOR_TYPE], competitor_brands=[target])
+        assert "x" in excluded
+
+    def test_목록이_없으면_유형을_골라도_적용되지_않는다(self, vfs):
+        """경쟁사를 모르면 판정할 수 없다 — 근거 없이 제외하지 않는다."""
+        excluded = _run(vfs, [_profile("x", collabs=("내추럴뷰티",))],
+                        exclude_types=[_COMPETITOR_TYPE], competitor_brands=None)
+        assert excluded == {}
+
+    def test_목록이_없어_건너뛴_사실을_요약에_남긴다(self, vfs):
+        """조용히 넘기면 광고주는 걸러졌다고 믿는다 — 상위 에이전트가 보고할 수 있어야 한다."""
+        summary = _summary(vfs, [_profile("x", collabs=("내추럴뷰티",))],
+                           exclude_types=[_COMPETITOR_TYPE], competitor_brands=None)
+        assert "건너뛰었습니다" in summary
+
+    def test_유형을_고르지_않았으면_건너뜀_안내도_하지_않는다(self, vfs):
+        summary = _summary(vfs, [_profile("x")], exclude_types=[], competitor_brands=None)
+        assert "건너뛰었습니다" not in summary
+
+    def test_유형을_고르지_않으면_목록이_있어도_적용되지_않는다(self, vfs):
+        excluded = _run(vfs, [_profile("x", collabs=("내추럴뷰티",))],
+                        exclude_types=[], competitor_brands=["내추럴뷰티"])
+        assert excluded == {}
+
+    def test_한_글자_입력은_무시한다(self, vfs):
+        """1글자는 아무 브랜드명에나 걸려 후보를 무차별 제거한다."""
+        excluded = _run(vfs, [_profile("x", collabs=("내추럴뷰티",))],
+                        exclude_types=[_COMPETITOR_TYPE], competitor_brands=["뷰"])
+        assert excluded == {}
+
+    def test_협업_이력이_없으면_제외되지_않는다(self, vfs):
+        excluded = _run(vfs, [_profile("x", collabs=())],
+                        exclude_types=[_COMPETITOR_TYPE], competitor_brands=["내추럴뷰티"])
+        assert excluded == {}
 
 
 class Test기본_안전필터와의_관계:

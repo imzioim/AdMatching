@@ -89,7 +89,7 @@ PostDuration = Literal["1개월", "3개월 (90일)", "6개월 (180일)", "1년 �
 
 # ============================================================
 # 입력 — 캠페인 브리프 (supervisor → 추천 agent 입력 계약)
-# 필수 5개 + 선택 4개. 이 형태가 곧 입력 계약.
+# 필수 5개 + 선택 5개. 이 형태가 곧 입력 계약.
 # ============================================================
 class CampaignInput(TypedDict):
     # 기본 입력 (필수)
@@ -101,6 +101,10 @@ class CampaignInput(TypedDict):
     ad_goal: AdGoal
     priority_factors: list[PriorityFactor]  # 최대 3개
     # 세부 조건 (선택)
+    # 광고주가 직접 지정한 경쟁사 브랜드명. '경쟁사'는 정의상 광고주만 아는 정보라
+    # (같은 업종이어도 경쟁이 아닐 수 있고 다른 업종이어도 경쟁일 수 있다) 추론하지 않고 입력받는다.
+    # 비어 있으면 경쟁사 하드 필터는 적용되지 않는다 — check_hard_exclusions가 그 사실을 요약에 남긴다.
+    competitor_brands: Optional[list[str]]
     content_format: Optional[list[ContentFormat]]
     post_duration: Optional[PostDuration]
     brand_tone: Optional[str]  # '기타 직접 입력'이 있으므로 str 유지

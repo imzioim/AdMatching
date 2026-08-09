@@ -9,6 +9,7 @@
 """
 
 import statistics
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Optional
@@ -208,15 +209,32 @@ def reputation_score(flag: ReputationFlag) -> float:
     return {"clean": 1.0, "caution": 0.3, "unknown": 0.5, "danger": 0.0}.get(flag, 0.5)
 
 
-# 경쟁사 협업 여부 탐지 — 아직 내용이 비어 있는 자리(나중에 채울 예정).
-def detect_competitor(profile: InfluencerProfile, brand: str) -> bool:
-    """경쟁사 협업 탐지. **아직 미구현이라 인자를 보지 않고 무조건 False를 반환한다.**
+# 브랜드명 비교용 정규화 — 표기 흔들림(공백·대소문자·전각)을 흡수한다.
+def _normalize_brand(name: str) -> str:
+    return unicodedata.normalize("NFKC", str(name or "")).lower().replace(" ", "").strip()
 
-    그래서 광고주가 '최근 경쟁사 광고 이력이 있는 계정'을 제외 유형으로 골라도
-    실제로 걸러지는 후보는 없다(check_hard_exclusions의 해당 분기가 항상 거짓).
-    구현하려면 '경쟁사'를 무엇으로 볼지부터 정해야 한다 — 같은 카테고리 협업 브랜드?
-    광고주가 직접 지정한 브랜드 목록? LLM 판정? (이슈 #16)
+
+def detect_competitor(profile: InfluencerProfile, competitor_brands: Sequence[str]) -> bool:
+    """협업 이력에 광고주가 지정한 경쟁사가 있으면 True.
+
+    '경쟁사'를 카테고리로 추론하지 않는 이유: classify_brand_category는 브랜드명에 카테고리
+    단어가 들어있는지만 보기 때문에 '내추럴뷰티'는 걸리고 '퓨어스킨'은 안 걸린다 — 판정이
+    작명에 좌우된다. 또 같은 업종이어도 경쟁이 아닐 수 있고(스킨케어 vs 색조) 다른 업종이어도
+    경쟁일 수 있어, 카테고리 일치는 경쟁 관계의 대리 지표로 부적절하다. 그래서 광고주가 직접
+    지정한 목록과만 대조한다.
+
+    매칭은 정규화(공백 제거·소문자) 후 부분 포함까지 인정한다 — '그린코스메틱'으로 지정해도
+    협업 이력의 '그린코스메틱 코리아'가 걸리도록. 다만 1글자 입력은 아무 데나 걸리므로 무시한다.
     """
+    targets = [n for n in (_normalize_brand(b) for b in competitor_brands or ()) if len(n) >= 2]
+    if not targets:
+        return False
+    for collab in profile.collaborated_brands:
+        c = _normalize_brand(collab)
+        if not c:
+            continue
+        if any(t in c or c in t for t in targets):
+            return True
     return False
 
 

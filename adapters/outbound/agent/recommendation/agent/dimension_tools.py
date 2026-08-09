@@ -230,7 +230,11 @@ def build_recommendation_tools(
         ids = [c["influencer_id"] for c in pool]
         profiles = {p.influencer_id: p for p in repo.get_by_ids(ids)}
         exclude = set(brief.get("exclude_types") or [])
-        check_competitor = "최근 경쟁사 광고 이력이 있는 계정" in exclude
+        # 경쟁사 검사는 광고주가 유형을 고르고 + 경쟁사 목록을 입력했을 때만 성립한다.
+        # 목록 없이 유형만 고른 경우는 조용히 넘기지 않고 아래 요약에 사유를 남긴다.
+        competitor_brands = brief.get("competitor_brands") or []
+        want_competitor = "최근 경쟁사 광고 이력이 있는 계정" in exclude
+        check_competitor = want_competitor and bool(competitor_brands)
         check_ad_ratio = "광고 게시물 비율이 높은 계정" in exclude
         check_low_er = "팔로워 수 대비 참여율이 낮은 계정" in exclude
 
@@ -245,7 +249,7 @@ def build_recommendation_tools(
                 reason, detail = "content_flag", "선정적/자극적 콘텐츠 비중이 높은 계정"
             elif p.reputation_flag == "danger":
                 reason, detail = "reputation_danger", "심각한 논란 이력 확인"
-            elif check_competitor and scoring.detect_competitor(p, brief["brand"]):
+            elif check_competitor and scoring.detect_competitor(p, competitor_brands):
                 reason, detail = "competitor_detected", "경쟁사 협업 이력"
             elif check_ad_ratio and scoring.has_high_ad_ratio(p):
                 reason, detail = "ad_ratio_high", (
@@ -267,7 +271,12 @@ def build_recommendation_tools(
 
         # 4) 제외 목록 저장 + 요약 (점수가 아니라 '제외 대상'만 표시)
         _write_json("/excluded.json", excluded)
-        return f"하드 필터 완료 → /excluded.json (제외 {len(excluded)}명 / 전체 {len(pool)}명)"
+        summary = f"하드 필터 완료 → /excluded.json (제외 {len(excluded)}명 / 전체 {len(pool)}명)"
+        # 유형은 골랐는데 경쟁사 목록이 없으면 판정 자체가 불가능하다. 조용히 넘기면 광고주는
+        # 걸러졌다고 믿으므로, 건너뛴 사실을 요약에 남겨 상위 에이전트가 보고할 수 있게 한다.
+        if want_competitor and not competitor_brands:
+            summary += " ※ 경쟁사 브랜드 목록이 없어 '경쟁사 광고 이력' 필터는 건너뛰었습니다."
+        return summary
 
     # [브랜드적합·LLM] 톤·크리에이티브를 LLM으로 분석해 적합도 산출 → /scores_brandfit.json
     @tool

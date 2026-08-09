@@ -159,6 +159,17 @@ class TestExcludeTypes:
         assert map_input(_req())["exclude_types"] is None
 
 
+class TestCompetitorBrands:
+    """경쟁사 브랜드명 — 광고주가 직접 지정한 값이라 추론하지 않고 그대로 전달한다."""
+
+    def test_그대로_전달된다(self):
+        brands = ["내추럴뷰티", "뷰티컴퍼니"]
+        assert map_input(_req(competitor_brands=brands))["competitor_brands"] == brands
+
+    def test_없으면_None(self):
+        assert map_input(_req())["competitor_brands"] is None
+
+
 def test_advertiser는_brand로_매핑된다():
     assert map_input(_req(advertiser="그린보틀"))["brand"] == "그린보틀"
 
@@ -202,4 +213,5 @@ def test_추천_미사용_필드는_결과로_새지_않는다():
         "post_duration",
         "brand_tone",
         "exclude_types",
+        "competitor_brands",
     }
