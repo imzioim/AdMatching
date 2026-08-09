@@ -188,12 +188,17 @@ class Test참여율_하드제외:
         assert "0.2%" in excluded["low"]["detail"]
         assert "0.5%" in excluded["low"]["detail"]  # 적용된 구간 기준
 
-    def test_mock_13명은_아무도_잘리지_않는다(self, vfs):
-        """조사 결론 고정 — mock ER 분포로는 이 필터가 발동하지 않는다(임계값이 잘못된 게 아님)."""
+    def test_mock에_저참여율_케이스가_정확히_하나_있다(self, vfs):
+        """mock만으로도 이 필터가 동작하는지 확인할 수 있어야 한다.
+
+        예전에는 13명 중 0명이 걸려 mock으로는 검증이 불가능했다. 원인은 임계값이 아니라
+        mock의 engagement_rate가 avg_engagement_count와 따로 선언돼 실제값의 최대 2.45배로
+        부풀어 있던 것이었다(자세한 규칙은 tests/test_mock_integrity.py).
+        """
         from adapters.outbound.agent.recommendation.adapters.mocks import make_mock_influencers
 
-        profiles = make_mock_influencers()
-        assert not [p for p in profiles if scoring.has_low_engagement(p)]
+        low = [p.influencer_id for p in make_mock_influencers() if scoring.has_low_engagement(p)]
+        assert low == ["inf_010"]  # 매크로 600k, ER 0.30% < 구간 하한 0.40%
 
 
 class Test경쟁사_하드제외:

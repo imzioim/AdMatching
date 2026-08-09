@@ -150,6 +150,25 @@ class TestPipelineSmoke:
         excluded_ids = {e["influencer_id"] for e in vfs["/excluded.json"]}
         assert {"inf_004", "inf_005"} <= excluded_ids  # /excluded.json에 잡혔는지
 
+    def test_참여율_하드제외가_파이프라인_전체를_통과해_동작한다(self, vfs):
+        """단위 판정(has_low_engagement)만으론 부족하다 — 하드필터 단계까지 실제로 도달하는지.
+
+        저ER 더미인 inf_010(매크로 600k, ER 0.30%)은 기본 브리프(소액 예산)에선
+        `budget_cut`으로 먼저 빠져 하드필터에 닿지 않는다. 파이프라인 순서상 정상이지만,
+        그래서 예산을 키운 브리프로 확인해야 이 경로가 열린다.
+        """
+        rich = dict(budget="1000만원 이상")
+
+        _run_full_pipeline(vfs, _brief(**rich))
+        assert "inf_010" not in {e["influencer_id"] for e in vfs["/excluded.json"]}, (
+            "제외 유형을 고르지 않았는데 참여율로 제외되면 안 된다"
+        )
+
+        vfs.clear()
+        _run_full_pipeline(vfs, _brief(**rich, exclude_types=["팔로워 수 대비 참여율이 낮은 계정"]))
+        excluded = {e["influencer_id"]: e["reason"] for e in vfs["/excluded.json"]}
+        assert excluded.get("inf_010") == "engagement_low"
+
     def test_brand_safety_점수가_rank에_반영된다(self, vfs):
         """FakeSearch(빈 결과)+FakeLLM → 평판/법규 리스크 낮음(score 0.05)이 rank까지 흘러야 한다.
 
