@@ -89,8 +89,13 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 ### 추천 결과 판단
 
 **추천 결과가 있는 경우** (`recommendations`에 1명 이상):
-`recommendations`, `waitlist`, `full_state`를 그대로 4단계로 전달합니다.
-개별 인플루언서 점수(final_score, brand_fit_score 등)는 Report Agent가 해석하므로 Supervisor는 판단하지 않습니다.
+추천 결과 JSON **전체**(`recommendations`, `waitlist`, `meta`)를 그대로 4단계로 전달합니다.
+`recommendations`의 각 후보에는 점수뿐 아니라 판단 근거가 함께 들어 있습니다 —
+선발 점수 내역(`score_breakdown`), 정량 지표(`metrics`), 경고 설명(`warnings`),
+브랜드 핏·세이프티 판정과 요약(`brand_fit_summary` / `brand_safety_summary`),
+추정 단가(`estimated_cost`). Report Agent가 이걸로 "왜 이 후보인지"를 설명합니다.
+제외 사유는 `waitlist.tier2`(사유 포함), 단계별 탈락 통계는 `meta.removed_breakdown`에 있습니다.
+개별 점수의 해석은 Report Agent 몫이므로 Supervisor는 판단하지 않고 그대로 넘깁니다.
 
 **추천 결과가 없는 경우** (`recommendations`가 비어 있음):
 `meta.removed_breakdown`의 수치를 읽고, 탈락의 **주된 원인**이 무엇인지 스스로 판단하세요.

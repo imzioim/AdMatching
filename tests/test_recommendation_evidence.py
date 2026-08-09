@@ -120,6 +120,29 @@ class Test범위_제한:
         for heavy in ("tone_analysis", "creative_analysis", "reputation_risk", "legal_risk"):
             assert heavy not in r
 
+    def test_최종_출력_키는_계약_3개뿐이다(self, result):
+        """supervisor 프롬프트가 가리키는 키와 실제 출력이 어긋나면 조용히 빈 값이 전달된다.
+
+        예전에는 프롬프트가 mock에만 있던 full_state를 넘기라고 지시했다(이슈 #17).
+        """
+        assert set(result) == {"recommendations", "waitlist", "meta"}
+
+    def test_mock과_실제_출력의_키가_같다(self):
+        """mock 모드에서만 다른 모양이 나오면 supervisor·리포트가 mock에 맞춰 잘못 만들어진다."""
+        import json as _json
+
+        from adapters.outbound.agent.recommendation.recommendation_agent_factory import (
+            _empty_result,
+        )
+        from adapters.outbound.agent.supervisor.mock.recommendation_mock import (
+            call_recommendation_agent as mock_tool,
+        )
+
+        mock_out = _json.loads(
+            mock_tool.invoke({"target_categories": ["Beauty"], "preferred_platforms": ["instagram"]})
+        )
+        assert set(mock_out) == set(_empty_result())
+
     def test_출력_크기가_감당_가능한_수준을_유지한다(self, result):
         """근거를 붙여도 supervisor 컨텍스트를 위협하지 않아야 한다(회귀 감시용 상한)."""
         size = len(json.dumps(result, ensure_ascii=False))

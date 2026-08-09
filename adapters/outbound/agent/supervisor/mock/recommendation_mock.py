@@ -17,7 +17,10 @@
       hard_excluded:     하드필터(콘텐츠/평판/경쟁사) 탈락
       safety_removed:    brand-safety 즉시제거(평판·법규 리스크) → waitlist.tier2, 복구 불가
       final_unselected:  평가 통과했으나 최종 순위 밖 → waitlist.tier1
-- full_state: 리포트 Agent 패스스루용 상세 데이터
+
+실제 recommend() 출력과 **같은 키 3개**(recommendations / waitlist / meta)만 돌려준다.
+예전에는 mock에만 full_state가 있어 supervisor 프롬프트가 실제로는 없는 필드를 가리켰다(이슈 #17).
+리포트가 쓸 판단 근거는 이제 recommendations의 각 후보 안에 들어 있다.
 """
 
 import json
@@ -147,15 +150,6 @@ def call_recommendation_agent(
                 "safety_removed": 0,
                 "final_unselected": 4,
             },
-        },
-        "full_state": {
-            "ad_item": ad_item,
-            "advertiser": advertiser,
-            "ad_concept": ad_concept,
-            "target_categories": target_categories,
-            "preferred_platforms": preferred_platforms,
-            "budget": budget,
-            "budget_max": budget_max,
         },
     }
 
