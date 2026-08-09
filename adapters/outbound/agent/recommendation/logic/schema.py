@@ -144,7 +144,9 @@ class QuantitativeMetrics(TypedDict):
     post_frequency: int  # 최근 30일 게시물 수
     ad_post_ratio: float  # 광고 게시물 비율 (%)
     ad_engagement_rate: float  # 광고 게시물 참여율 (%)
-    ad_fatigue_index: float  # 광고 피로도 지수 (0~1)
+    # 광고 피로도 지수 (0~1). None = 측정 불가 — 광고 이력이 없거나 참여율이 수집되지 않은 경우.
+    # 0.0("피로도 없음")과 반드시 구분할 것: 협찬 경험이 없는 계정을 '광고 반응이 좋다'고 읽으면 안 된다.
+    ad_fatigue_index: Optional[float]
     performance_stability: float  # 성과 안정성 (중앙값 ÷ 평균값)
     performance_variance: float  # 성과 분산
 

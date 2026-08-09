@@ -163,6 +163,7 @@ def make_mock_influencers() -> list[InfluencerProfile]:
             last_post_date=date(2025, 12, 1),
             last_crawled_at=date(2026, 1, 5),
             # 과거 지표는 남아 있으나 최근 30일 게시물이 없다(recent_post_engagements 비어 있음).
+            # 광고 이력도 없다(ad_post_count=0) → 광고 피로도 '측정 불가' 분기를 밟는 더미.
             engagement_rate=1.36,
             avg_engagement_count=1200,
             post_frequency=0,

@@ -425,11 +425,23 @@ def has_low_engagement(profile: InfluencerProfile) -> bool:
 
 # 프로필의 원천 지표로부터 광고 피로도·성과 안정성 등 파생 정량 지표를 계산.
 def compute_quantitative_metrics(profile: InfluencerProfile) -> dict:
-    """DB 저장 크롤링 데이터로 정량 지표 산출 (실시간 크롤링 없음)."""
+    """DB 저장 크롤링 데이터로 정량 지표 산출 (실시간 크롤링 없음).
+
+    `ad_fatigue_index`는 **측정 불가면 None**이다. 피로도는 두 참여율의 비율
+    (`1 − 광고 참여율 / 일반 참여율`)이라 한쪽이라도 없으면 정의되지 않는데, 관련 필드
+    (`ad_post_count`·`ad_engagement_rate`·`engagement_rate`)가 전부 0을 기본값으로 갖는다.
+    그대로 계산하면 **협찬 이력이 없는 프로필이 피로도 1.0(= 광고 반응 100% 하락)** 이 되어
+    ad_fatigue_high 경고까지 붙는다 — 광고를 한 번도 안 한 계정에 대한 명백한 거짓이다.
+    0.0으로 두는 것도 '피로도 없음(좋음)'이라는 반대 방향의 거짓이라 None으로 남긴다.
+    (`has_low_engagement`가 `0 < er` 가드로 '미수집'을 구분하는 것과 같은 이유.)
+    """
     eng = profile.engagement_rate       # 일반 게시물 참여율
     ad_eng = profile.ad_engagement_rate  # 광고 게시물 참여율
-    # 광고 피로도 = 1 − (광고 참여율 / 일반 참여율). 광고 반응이 낮을수록 1에 근접, 음수는 0으로
-    fatigue = max(0.0, 1 - ad_eng / eng) if eng > 0 else 0.0
+    # 광고 피로도 = 1 − (광고 참여율 / 일반 참여율). 광고 반응이 낮을수록 1에 근접, 음수는 0으로.
+    # 세 값이 모두 '수집됨'일 때만 계산한다 — 0은 '반응이 없다'가 아니라 '데이터가 없다'다.
+    fatigue: Optional[float] = None
+    if profile.ad_post_count > 0 and ad_eng > 0 and eng > 0:
+        fatigue = round(max(0.0, 1 - ad_eng / eng), 3)
     samples = list(profile.recent_post_engagements)  # 최근 게시물별 참여 수 표본
     if samples:
         mean = statistics.mean(samples)
@@ -445,7 +457,7 @@ def compute_quantitative_metrics(profile: InfluencerProfile) -> dict:
         "post_frequency": profile.post_frequency,
         "ad_post_ratio": round(profile.ad_post_ratio, 2),
         "ad_engagement_rate": round(ad_eng, 2),
-        "ad_fatigue_index": round(fatigue, 3),
+        "ad_fatigue_index": fatigue,  # None = 측정 불가 (계산 시점에 이미 반올림)
         "performance_stability": round(stability, 3),
         "performance_variance": round(variance, 1),
     }
@@ -469,10 +481,11 @@ def detect_warnings(
             "flag": "ad_ratio_high",
             "message": f"최근 게시물 중 광고 비율이 {profile.ad_post_ratio:.0f}%예요. 팔로워의 광고 피로도가 높을 수 있어요.",
         })
-    if metrics["ad_fatigue_index"] >= _AD_FATIGUE_HIGH:
+    fatigue = metrics["ad_fatigue_index"]  # None = 측정 불가 → 반응이 낮다고 말하지 않는다
+    if fatigue is not None and fatigue >= _AD_FATIGUE_HIGH:
         warnings.append({
             "flag": "ad_fatigue_high",
-            "message": f"광고 게시물 반응이 일반 게시물 대비 {round(metrics['ad_fatigue_index'] * 100)}% 낮아요. 광고 효과가 제한적일 수 있어요.",
+            "message": f"광고 게시물 반응이 일반 게시물 대비 {round(fatigue * 100)}% 낮아요. 광고 효과가 제한적일 수 있어요.",
         })
     if profile.recent_post_engagements and metrics["performance_stability"] < _PERF_UNSTABLE:
         warnings.append({
@@ -484,7 +497,20 @@ def detect_warnings(
             "flag": "cost_estimate_low_confidence",
             "message": "릴스 조회수 데이터가 없어 피드 기준으로 단가를 추정했어요. 실제 단가와 차이가 있을 수 있어요.",
         })
-    if profile.ad_post_count < _MIN_AD_POSTS:
+    # 피로도 지수를 그대로 믿지 말라는 안내. '측정 불가'와 '표본 부족'은 서로 다른 이야기라
+    # 문구를 나눈다 — 측정 불가인데 아무 말도 없으면 리포트가 metrics의 null만 보고 침묵한다.
+    if fatigue is None:
+        if profile.ad_post_count == 0:
+            why = "광고 게시물이 없어"
+        elif profile.ad_engagement_rate <= 0:
+            why = "광고 게시물의 반응 데이터가 없어"
+        else:
+            why = "일반 게시물의 참여율 데이터가 없어"
+        warnings.append({
+            "flag": "ad_fatigue_low_confidence",
+            "message": f"{why} 광고 피로도를 계산할 수 없어요. 광고 효과는 다른 지표로 판단하세요.",
+        })
+    elif profile.ad_post_count < _MIN_AD_POSTS:
         warnings.append({
             "flag": "ad_fatigue_low_confidence",
             "message": "광고 게시물 수가 적어 광고 피로도 지수의 신뢰도가 낮아요. 참고용으로만 활용하세요.",

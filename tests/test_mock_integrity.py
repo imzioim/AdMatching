@@ -94,6 +94,18 @@ class Test엣지케이스가_살아_있다:
         assert nodata == ["inf_006"]  # 비공개 계정 — 참여 지표 수집 불가
         assert not scoring.has_low_engagement(next(p for p in _PROFILES if p.influencer_id == "inf_006"))
 
+    def test_광고_이력_없는_케이스가_있다(self):
+        """`ad_post_count == 0`은 '광고 반응이 0'이 아니라 **'광고를 한 적이 없다'**다.
+
+        가드가 없으면 피로도가 `1 − 0/er = 1.0`이 되어 협찬 경험이 없는 계정에
+        "반응이 100% 낮아요"가 붙는다. 그 분기를 밟는 더미를 여기서 고정한다.
+        """
+        noad = [p.influencer_id for p in _PROFILES if p.ad_post_count == 0]
+        assert noad == ["inf_006", "inf_007"]
+        for p in (x for x in _PROFILES if x.influencer_id in noad):
+            assert scoring.compute_quantitative_metrics(p)["ad_fatigue_index"] is None
+            assert "ad_fatigue_high" not in self._flags(p)
+
 
 class Test분포가_현실적이다:
     def test_참여율이_실측_벤치마크_범위를_크게_벗어나지_않는다(self):
