@@ -364,7 +364,12 @@ def build_recommendation_tools(
         filter_counts = _read_json("/filter_counts.json", default=None)
         if not pool and filter_counts is None:
             return "후보풀이 비어 있습니다. 먼저 build_candidate_pool을 실행하세요."
-        filter_counts = filter_counts or {}  # 이후 산술에서 .get() 폴백 사용
+        # 위 조기 반환은 '후보도 없고 + 파일도 없을 때'만 걸린다. 그래서 **후보는 있는데
+        # 파일만 없는** 경우가 여기까지 흘러온다(VFS가 부분적으로만 채워진 상태).
+        # 그대로 두면 아래 8)의 .get()이 None에서 죽으므로 빈 dict로 바꾼다 — 그러면 각
+        # .get(키, len(pool))이 '전부 통과'로 떨어져 단계별 제거 수가 0이 된다.
+        # 모르는 값을 0으로 보고할 뿐, 없는 숫자를 지어내지 않는다.
+        filter_counts = filter_counts or {}
 
         # 2) 각 차원 점수 파일 로드 (미실행 도구는 기본값 — safety 없으면 중립 0.5로 처리)
         quant = _read_json("/scores_quant.json", default={})
