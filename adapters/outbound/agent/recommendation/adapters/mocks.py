@@ -356,7 +356,22 @@ def _is_sensitive_product(product: str) -> bool:
 
 
 class FakeLLMAnalysisClient(LLMAnalysisClient):
-    """카테고리 적합도/키워드로 결정론적 분석값을 만드는 Fake."""
+    """카테고리 적합도/키워드로 결정론적 분석값을 만드는 Fake.
+
+    scoring 함수를 빌려 쓰는 이유
+    -----------------------------
+    실제 어댑터(`analysis_adapter.OllamaAnalysisClient`)는 톤·크리에이티브를 **LLM에
+    물어봅니다.** Fake는 LLM이 없으니 `scoring.infer_target_category` ·
+    `scoring.category_fit_score`로 그 판단을 흉내 냅니다.
+
+    상수를 뱉지 않는 게 중요합니다. 모든 후보가 같은 톤 점수를 받으면 뷰티 캠페인에서
+    테크 인플루언서가 뷰티 인플루언서와 동점이 되어 **순위 검증이 통째로 무의미해집니다.**
+    그래서 카테고리 적합도에 연동해 "그럴듯한 순서"가 나오게 합니다.
+
+    ⚠️ 이 두 함수 자체는 Fake 전용이 아닙니다 — `compute_base_scores`가 선발 점수의
+    `product_brand_fit_score`를 만들 때 쓰는 **프로덕션 로직**이고, LLM 없이 항상 돕니다.
+    여기서는 그걸 **재사용**할 뿐입니다(의존 방향은 mocks → scoring 한쪽).
+    """
 
     def analyze_tone(self, profile, campaign) -> dict:
         target = scoring.infer_target_category(campaign["product"], campaign["brand"])
