@@ -28,8 +28,7 @@ class AgentInput:
     ad_goal: str = ""
     priority_factors: List[str] = field(default_factory=list)
     # 선택
-    budget_max: Optional[int] = None
-    budget: str = ""  # 예산 구간 라벨(BudgetRange). budget_max(int)보다 우선 — 무손실 경로
+    budget: str = ""  # 예산 구간 라벨(BudgetRange) — 추천 파이프라인이 쓰는 유일한 예산 값
     min_followers: Optional[int] = None
     max_followers: Optional[int] = None
     content_format: List[str] = field(default_factory=list)
@@ -206,7 +205,6 @@ class AgentService:
             ad_goal=agent_input.ad_goal,
             priority_factors=tuple(agent_input.priority_factors or ()),
             budget=agent_input.budget,
-            budget_max=agent_input.budget_max,
             content_format=tuple(agent_input.content_format or ()),
             post_duration=agent_input.post_duration or "",
             exclude_types=tuple(agent_input.exclude_types or ()),

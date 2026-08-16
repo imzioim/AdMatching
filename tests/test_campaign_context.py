@@ -30,7 +30,6 @@ _CONTEXT = CampaignContext(
     ad_goal="많은 사람에게 브랜드를 알리고 싶어요",
     priority_factors=("참여율 (Engagement Rate)",),
     budget="100만~300만원",
-    budget_max=3_000_000,
     content_format=("피드",),
     post_duration="1개월",
     exclude_types=("광고 게시물 비율이 높은 계정", "팔로워 수 대비 참여율이 낮은 계정"),
@@ -78,7 +77,6 @@ class Test광고주_입력이_LLM을_거치지_않고_도달한다:
         "key, expected",
         [
             ("budget", "100만~300만원"),
-            ("budget_max", 3_000_000),
             ("ad_goal", "많은 사람에게 브랜드를 알리고 싶어요"),
             ("priority_factors", ["참여율 (Engagement Rate)"]),
             ("content_format", ["피드"]),
@@ -107,16 +105,15 @@ class Test복구_도구가_바꾼_값만_덮어쓴다:
         seen = _call(captured, budget="300만~500만원")
         assert seen["budget"] == "300만~500만원"
 
-    def test_완화된_라벨에서_상한_금액을_다시_구한다(self, captured):
-        """LLM이 라벨과 금액을 따로 넘기면 둘이 어긋날 수 있다 — 금액은 라벨에서 파생시킨다."""
+    def test_예산은_라벨_하나만_넘긴다(self, captured):
+        """상한 금액을 따로 나르면 라벨과 어긋날 수 있다 — 필요하면 추천 쪽이 라벨에서 구한다."""
         seen = _call(captured, budget="300만~500만원")
-        assert seen["budget_max"] == 5_000_000  # context의 3,000,000이 아니다
+        assert "budget_max" not in seen
 
     def test_표기가_흔들린_완화_라벨도_받아준다(self, captured):
         """supervisor가 라벨을 재타이핑하는 유일하게 남은 경로다 — 여기선 흔들릴 수 있다."""
         seen = _call(captured, budget="300만∼500만원")  # 유니코드 물결
         assert seen["budget"] == "300만~500만원"
-        assert seen["budget_max"] == 5_000_000
 
     def test_알아볼_수_없는_완화는_무시하고_광고주_예산을_지킨다(self, captured):
         """가장 관대한 쪽으로 떨어지면 안 된다.
@@ -124,15 +121,11 @@ class Test복구_도구가_바꾼_값만_덮어쓴다:
         그대로 흘려보내면 상한이 None이 되는데 그건 '무제한'이라, 완화하려다
         **예산 필터를 통째로 푸는** 셈이 된다. 완화 요청을 무시하는 편이 낫다.
         """
-        seen = _call(captured, budget="적당히 올려줘")
-        assert seen["budget"] == "100만~300만원"      # 광고주 선택 유지
-        assert seen["budget_max"] == 3_000_000        # None(무제한)이 아니다
+        assert _call(captured, budget="적당히 올려줘")["budget"] == "100만~300만원"
 
-    def test_최상위_구간_완화는_상한_없음이_정상이다(self, captured):
-        """'1000만원 이상'의 상한 None은 유효한 값이다 — 위 무효 케이스와 구분한다."""
-        seen = _call(captured, budget="1000만원 이상")
-        assert seen["budget"] == "1000만원 이상"
-        assert seen["budget_max"] is None
+    def test_최상위_구간_완화도_라벨_그대로_전달된다(self, captured):
+        """'1000만원 이상'은 상한이 없는 유효한 구간이다 — 무효 라벨과 구분돼야 한다."""
+        assert _call(captured, budget="1000만원 이상")["budget"] == "1000만원 이상"
 
     def test_제외_유형_완화가_반영된다(self, captured):
         seen = _call(captured, exclude_types=["광고 게시물 비율이 높은 계정"])
@@ -169,14 +162,14 @@ class Test사용자_메시지에_폼_선택값을_다시_싣지_않는다:
             ad_concept="가을 런칭", ad_item="수분크림", advertiser="그린코스메틱",
             ad_goal="많은 사람에게 브랜드를 알리고 싶어요",
             priority_factors=["참여율 (Engagement Rate)"],
-            budget_max=500_000, budget="10만~50만원",
+            budget="10만~50만원",
             min_followers=10_000, max_followers=100_000,
             content_format=["피드"], post_duration="1개월",
             exclude_types=["광고 게시물 비율이 높은 계정"], competitor_brands=["내추럴뷰티"],
         ))
 
         # LLM이 옮겨 적을 수 있는 형태(키: 값)로 남아 있으면 안 된다
-        for key in ("budget_max:", "priority_factors:", "content_format:", "post_duration:",
+        for key in ("priority_factors:", "content_format:", "post_duration:",
                     "exclude_types:", "competitor_brands:", "구조화 입력"):
             assert key not in text, f"{key!r}가 아직 평문에 있다 — LLM이 재타이핑하게 된다"
 
@@ -189,7 +182,7 @@ class Test사용자_메시지에_폼_선택값을_다시_싣지_않는다:
         text = AgentService._format_input(service, AgentInput(
             ad_concept="가을 런칭", ad_item="수분크림", advertiser="그린코스메틱",
             ad_goal="많은 사람에게 브랜드를 알리고 싶어요", priority_factors=["팔로워 수"],
-            budget_max=None, budget=None, min_followers=None, max_followers=None,
+            budget=None, min_followers=None, max_followers=None,
             content_format=None, post_duration=None, exclude_types=None, competitor_brands=None,
         ))
         assert "가을 런칭" in text and "수분크림" in text and "그린코스메틱" in text

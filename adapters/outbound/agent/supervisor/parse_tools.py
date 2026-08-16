@@ -4,8 +4,8 @@
 target_categories, preferred_platforms, target_audience, ad_themes, content_tone을
 LLM structured output으로 추출합니다.
 
-구조화 입력(budget_max, priority_factors, ad_goal, content_format, post_duration, exclude_types)은
-LLM 분석 없이 그대로 결과에 포함하여 반환합니다(패스스루).
+광고주가 폼에서 고른 값(예산·우선 고려 요소·제외 유형 등)은 LLM을 거치지 않고
+CampaignContext로 직접 받아, 추출 결과와 함께 돌려줍니다.
 """
 
 import json
@@ -136,7 +136,6 @@ def create_parse_ad_request_tool(llm: Any):
                 "content_tone": result.content_tone,
                 # 광고주 입력값 (참고용 — 추천 도구가 직접 읽으므로 넘기지 않아도 된다)
                 "budget": campaign.budget,
-                "budget_max": campaign.budget_max,
                 "priority_factors": list(campaign.priority_factors),
                 "ad_goal": campaign.ad_goal,
                 "content_format": list(campaign.content_format) or ["피드"],

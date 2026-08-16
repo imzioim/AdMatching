@@ -43,7 +43,6 @@ class CampaignContext:
     ad_goal: str = ""
     priority_factors: tuple[str, ...] = ()
     budget: Optional[str] = None
-    budget_max: Optional[int] = None
     content_format: tuple[str, ...] = ()
     post_duration: str = ""
     exclude_types: tuple[str, ...] = ()

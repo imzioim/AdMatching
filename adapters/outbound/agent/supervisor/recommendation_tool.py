@@ -16,10 +16,7 @@ from typing import TYPE_CHECKING, Optional
 from langchain.tools import ToolRuntime, tool
 
 from adapters.outbound.agent.recommendation.adapters.input_adapter import _VALID_BUDGETS
-from adapters.outbound.agent.recommendation.logic.scoring import (
-    budget_max_won,
-    normalize_budget_label,
-)
+from adapters.outbound.agent.recommendation.logic.scoring import normalize_budget_label
 from adapters.outbound.agent.supervisor.campaign_context import CampaignContext, resolve
 
 from adapters.outbound.agent.recommendation.recommendation_agent_factory import (
@@ -71,17 +68,14 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
         # 조용히 뭉개질 수 있다(예산 라벨의 물결 한 글자로 예산 필터가 통째로 풀린다).
         campaign = resolve(runtime)
 
-        # 복구 도구가 바꾼 값만 인자로 덮어쓴다. 예산은 라벨이 정본이라, 완화된 라벨이 오면
-        # 짝이 되는 상한도 라벨에서 다시 구한다(LLM이 둘을 따로 넘기다 어긋나는 걸 막는다).
+        # 복구 도구가 바꾼 값만 인자로 덮어쓴다. 예산은 **라벨 하나가 정본**이라 상한 금액을
+        # 따로 넘기지 않는다 — 필요하면 추천 쪽이 라벨에서 구한다(둘을 따로 나르면 어긋난다).
         #
         # 알아볼 수 없는 라벨이 오면 **완화 요청을 통째로 무시하고 광고주 선택을 유지한다.**
-        # 그대로 흘려보내면 상한이 None이 되는데 그건 '무제한'이라, 완화하려다 예산 필터를
-        # 통째로 푸는 셈이 된다. 못 알아들었을 때 가장 관대한 쪽으로 떨어지면 안 된다.
+        # 빈 값으로 흘려보내면 '아직 정해지지 않음'(상한 없음)이 되는데, 완화하려다 예산
+        # 필터를 통째로 푸는 셈이다. 못 알아들었을 때 가장 관대한 쪽으로 떨어지면 안 된다.
         requested = normalize_budget_label(budget) if budget else ""
-        if requested in _VALID_BUDGETS:
-            effective_budget, effective_budget_max = requested, budget_max_won(requested)
-        else:
-            effective_budget, effective_budget_max = campaign.budget, campaign.budget_max
+        effective_budget = requested if requested in _VALID_BUDGETS else campaign.budget
         effective_excludes = (
             list(exclude_types) if exclude_types is not None else list(campaign.exclude_types)
         )
@@ -95,7 +89,6 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
             "priority_factors": list(campaign.priority_factors),
             "target_categories": target_categories or [],
             "preferred_platforms": preferred_platforms or [],
-            "budget_max": effective_budget_max,
             "budget": effective_budget,
             "content_format": list(campaign.content_format) or None,
             "post_duration": campaign.post_duration or "1개월",

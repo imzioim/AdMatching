@@ -249,10 +249,6 @@ def main():
             return
 
         ad_goal = ad_goal_select
-        # 예산은 라벨(budget)이 정본이다 — 추천 파이프라인이 라벨만 쓴다.
-        # budget_max는 map_input이 라벨을 못 알아볼 때만 쓰는 폴백이라, 드롭다운 값이
-        # 항상 유효한 이 경로에선 실제로 읽히지 않는다. 계약상 짝으로 함께 보낸다.
-        budget_max = BUDGET_OPTIONS[budget_label]
         min_followers, max_followers = FOLLOWER_TIER_OPTIONS[follower_label]
         post_duration_val = "" if only_story else post_duration
 
@@ -262,7 +258,6 @@ def main():
             advertiser=advertiser.strip(),
             ad_goal=ad_goal,
             priority_factors=priority_factors,
-            budget_max=budget_max,
             budget=budget_label,
             min_followers=min_followers,
             max_followers=max_followers,
