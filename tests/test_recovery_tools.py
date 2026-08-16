@@ -72,25 +72,16 @@ class Test완화가능:
         assert out["relaxed"] is True
         assert out["budget"] == expected
 
-    def test_반환된_budget_max는_새_라벨과_짝이_맞는다(self):
-        """라벨과 int가 어긋나면 폴백 경로에서 엉뚱한 구간으로 복원된다."""
+    def test_예산은_라벨만_반환한다(self):
+        """상한 금액을 함께 나르면 라벨과 어긋날 수 있다 — 필요한 쪽이 라벨에서 구한다."""
         out = _relax("100만~300만원")
-        assert out["budget_max"] == budget_max_won(out["budget"]) == 5_000_000
+        assert "budget_max" not in out
 
     def test_최상위_직전에서_올리면_상한없음을_알린다(self):
         """'1000만원 이상'은 상한이 없다(None) — 예산 필터가 사실상 풀리므로 고지해야 한다."""
         out = _relax("500만~1000만원")
         assert out["budget"] == "1000만원 이상"
-        assert out["budget_max"] is None
         assert out["unbounded"] is True
-
-    def test_라벨이_없으면_budget_max로_현재_구간을_역추론한다(self):
-        """라벨이 유실된 입력에서도 완화가 가능해야 한다(옛 int 구현이 유일하게 살리던 경로)."""
-        out = _relax(None, current_budget_max=3_000_000)  # '100만~300만원' 상한
-        assert out["relaxed"] is True
-        assert out["previous_budget"] == "100만~300만원"
-        assert out["budget"] == "300만~500만원"
-
 
 class Test완화불가:
     """완화 불가는 budget을 주지 않고, **원인을 reason으로 구분**해 알린다.
@@ -152,7 +143,7 @@ def test_완화_결과가_추천_입력까지_반영된다():
 
     # supervisor: budget_cut 多 → relax_budget 호출 → 반환값으로 파라미터 교체 후 재호출
     relaxed = _relax(original)
-    after = map_input({**base, "budget": relaxed["budget"], "budget_max": relaxed["budget_max"]})
+    after = map_input({**base, "budget": relaxed["budget"]})
 
     assert after["budget"] == "300만~500만원"
     assert after["budget"] != before["budget"], "완화가 추천 입력에 반영되지 않았다"

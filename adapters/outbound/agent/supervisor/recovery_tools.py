@@ -45,16 +45,6 @@ assert all(a < b for a, b in zip(_LADDER_CAPS[:-2], _LADDER_CAPS[1:-1])), (
 _normalize_budget_label = normalize_budget_label
 
 
-def _bucket_from_won(won: Optional[int]) -> Optional[str]:
-    """budget_max(원)로 현재 구간을 역추론 — 라벨이 유실된 입력에서도 완화가 가능하게 하는 폴백."""
-    if won is None:
-        return None
-    for label, cap in zip(_BUDGET_LADDER, _LADDER_CAPS):
-        if cap is None or won <= cap:
-            return label
-    return _BUDGET_LADDER[-1]
-
-
 _CATEGORY_KEYWORDS: dict[str, list[str]] = {
     "Beauty": ["뷰티", "화장품", "스킨케어", "메이크업", "립스틱", "파운데이션", "beauty", "cosmetic", "skincare"],
     "Fashion": ["패션", "의류", "옷", "가방", "신발", "액세서리", "fashion", "clothing", "apparel"],
@@ -233,12 +223,11 @@ def _relax_result(**payload) -> str:
 
 
 @tool
-def relax_budget(
-    current_budget: Optional[str] = None, current_budget_max: Optional[int] = None
-) -> str:
+def relax_budget(current_budget: Optional[str] = None) -> str:
     """예산 조건이 너무 좁아 결과가 없을 때 예산 구간을 한 단계 위로 완화합니다.
 
-    성공(`relaxed: true`)하면 새 구간 라벨 `budget`과 짝이 맞는 상한 `budget_max`를 반환합니다.
+    성공(`relaxed: true`)하면 새 구간 라벨 `budget`을 반환합니다. 그 값을
+    `call_recommendation_agent`의 `budget` 인자로 넘겨 재호출하세요.
     실패 시 `reason`으로 원인을 구분해 알려줍니다:
       - `invalid_label`: 라벨 표기가 잘못됨 → `valid_budgets`의 값을 그대로 골라 **1회 재호출 가능**
       - `at_top`: 이미 최상위 구간 → 재호출 불가
@@ -247,12 +236,10 @@ def relax_budget(
     Args:
         current_budget: 현재 예산 구간 라벨. `parse_ad_request` 결과의 `budget` 값을 그대로 전달
             (예: "100만~300만원").
-        current_budget_max: 라벨을 알 수 없을 때만 쓰는 폴백. 현재 예산 상한(원).
     """
+    # 예산은 라벨 하나가 정본이다 — 상한 금액(원)은 주고받지 않는다. 라벨과 int를 함께
+    # 나르면 둘이 어긋날 수 있고, 필요한 쪽이 라벨에서 구하면 그 여지가 없다.
     label = _normalize_budget_label(current_budget)
-    if label != _BUDGET_UNDECIDED and label not in _BUDGET_LADDER:
-        # 라벨이 없거나 알아볼 수 없으면 int 상한으로 현재 구간을 역추론(추천의 폴백과 같은 취지)
-        label = _bucket_from_won(current_budget_max) or label
 
     if label == _BUDGET_UNDECIDED:
         return _relax_result(
@@ -281,13 +268,13 @@ def relax_budget(
         )
 
     new_budget = _BUDGET_LADDER[idx + 1]
-    new_cap = budget_max_won(new_budget)  # 라벨과 짝이 맞는 상한(원). 최상위는 None(=상한 없음).
+    # 상한(원)은 반환하지 않지만, '상한 없는 구간인가'는 고지해야 해서 여기서만 확인한다.
+    new_cap = budget_max_won(new_budget)
     return _relax_result(
         relaxed=True,
         reason="ok",
         previous_budget=label,
         budget=new_budget,
-        budget_max=new_cap,
         # 최상위로 올라가면 팔로워 상한이 사라져 예산을 크게 넘는 후보까지 들어온다 — 고지 대상.
         unbounded=new_cap is None,
         message=f"예산 조건을 '{label}'에서 '{new_budget}'(으)로 완화했습니다."
