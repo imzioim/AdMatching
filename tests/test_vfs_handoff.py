@@ -51,10 +51,11 @@ def _bulk_payload() -> str:
     return json.dumps({"rows": [{"id": i, "blob": _BLOB} for i in range(_ROWS)]}, ensure_ascii=False)
 
 
-def _build(nested: bool) -> tuple:
+def _build(nested: bool, middleware: list | None = None) -> tuple:
     """추천 역할 / 리포트 역할 tool 두 개를 붙인 deep agent를 만든다.
 
     nested=True면 쓰기 직전에 별도 그래프를 invoke한다 — run_recommendation 재현.
+    middleware를 주면 supervisor와 같은 조립 방식이 된다.
     """
     seen: dict = {}
 
@@ -86,7 +87,10 @@ def _build(nested: bool) -> tuple:
             AIMessage(content="끝"),
         ]
     )
-    return create_deep_agent(model=model, tools=[make_data, read_data]), seen
+    kwargs: dict = {"model": model, "tools": [make_data, read_data]}
+    if middleware is not None:
+        kwargs["middleware"] = middleware
+    return create_deep_agent(**kwargs), seen
 
 
 def _message_chars(state: dict) -> int:
@@ -126,3 +130,23 @@ class TestVFS핸드오프:
         )
         assert _VFS_PATH in joined
         assert _BLOB not in joined, "벌크 본문이 메시지에 실렸다"
+
+
+class TestSupervisor와_같은_조립에서도_동작한다:
+    """supervisor는 `middleware=[...]`를 넘겨 조립한다(`supervisor_factory.py`).
+
+    커스텀 미들웨어를 주면 기본 미들웨어를 **대체**할 수도 있다 — 그러면 VFS가 사라져
+    위 테스트가 통과해도 정작 supervisor에서는 못 쓴다. 그 차이를 여기서 잡는다.
+    미들웨어를 더 붙이다 깨지면 조용히 넘어가지 않도록.
+    """
+
+    def test_커스텀_미들웨어를_넘겨도_VFS가_살아_있다(self):
+        from adapters.outbound.agent.middleware.progress_middleware import (
+            ProgressEmitterMiddleware,
+        )
+
+        agent, seen = _build(nested=True, middleware=[ProgressEmitterMiddleware("supervisor")])
+        agent.invoke({"messages": [("user", "실행")]})
+
+        assert not seen["error"], "커스텀 미들웨어가 기본 미들웨어(VFS)를 대체했는지 확인할 것"
+        assert seen["read"] == seen["written"] > 1_000
