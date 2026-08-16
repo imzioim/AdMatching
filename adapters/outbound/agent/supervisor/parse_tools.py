@@ -11,7 +11,9 @@ LLM 분석 없이 그대로 결과에 포함하여 반환합니다(패스스루)
 import json
 from typing import Any
 
-from langchain_core.tools import tool
+from langchain.tools import ToolRuntime, tool
+
+from adapters.outbound.agent.supervisor.campaign_context import CampaignContext, resolve
 from pydantic import BaseModel
 
 
@@ -99,42 +101,20 @@ def create_parse_ad_request_tool(llm: Any):
     structured_llm = llm.with_structured_output(ParsedAdFields)
 
     @tool
-    def parse_ad_request(
-        ad_concept: str,
-        ad_item: str,
-        advertiser: str,
-        ad_goal: str = "",
-        priority_factors: list[str] = None,
-        budget_max: int = None,
-        budget: str = "",
-        content_format: list[str] = None,
-        post_duration: str = "",
-        exclude_types: list[str] = None,
-        competitor_brands: list[str] = None,
-    ) -> str:
-        """광고 텍스트에서 카테고리, 플랫폼, 타겟 오디언스, 광고 테마, 콘텐츠 톤을 추출합니다.
-        구조화된 입력값은 그대로 결과에 포함하여 반환합니다.
+    def parse_ad_request(runtime: ToolRuntime[CampaignContext]) -> str:
+        """광고 정보에서 카테고리, 플랫폼, 타겟 오디언스, 광고 테마, 콘텐츠 톤을 추출합니다.
 
-        Args:
-            ad_concept: 광고 컨셉 (자유 텍스트)
-            ad_item: 광고 아이템 (자유 텍스트)
-            advertiser: 광고주명 (자유 텍스트)
-            ad_goal: 광고 목표 (객관식 선택값)
-            priority_factors: 우선 고려 요소 목록 (객관식 선택값)
-            budget_max: 최대 예산 (원, 숫자)
-            budget: 예산 구간 라벨(예: "10만~50만원"). 있으면 추천 쪽에서 budget_max보다 우선(무손실)
-            content_format: 콘텐츠 형식 (피드/릴스/스토리, 기본값: 피드)
-            post_duration: 계약 기간 (1개월/3개월/6개월/1년, 기본값: 1개월)
-            exclude_types: 제외할 인플루언서 유형 목록
-            competitor_brands: 광고주가 지정한 경쟁사 브랜드명 목록 ('경쟁사 광고 이력' 제외에 사용)
+        **인자가 없습니다.** 광고주가 입력한 값은 이 도구가 직접 읽으므로 옮겨 적을 필요가
+        없습니다. 호출만 하면 됩니다.
 
         Returns:
-            파싱 결과 + 구조화 값이 담긴 JSON 문자열
+            추출 결과 + 광고주 입력값이 함께 담긴 JSON 문자열
         """
+        campaign = resolve(runtime)
         prompt = _PARSE_PROMPT.format(
-            ad_concept=ad_concept,
-            ad_item=ad_item,
-            advertiser=advertiser,
+            ad_concept=campaign.ad_concept,
+            ad_item=campaign.ad_item,
+            advertiser=campaign.advertiser,
             categories=", ".join(VALID_CATEGORIES),
             platforms=", ".join(VALID_PLATFORMS),
         )
@@ -143,23 +123,26 @@ def create_parse_ad_request_tool(llm: Any):
         categories = [c for c in result.target_categories if c in VALID_CATEGORIES]
         platforms = [p for p in result.preferred_platforms if p in VALID_PLATFORMS]
 
+        # 광고주 입력값도 함께 돌려준다 — LLM이 이 값을 **다시 타이핑할 필요는 없지만**,
+        # 결과를 보고 상황을 판단해야 하는 경우가 있다(예: hard_excluded 多일 때 어떤
+        # exclude_types를 뺄지 고르려면 목록을 봐야 한다).
         return json.dumps(
             {
-                # LLM이 추출한 값
+                # LLM이 추출한 값 — 다음 단계에 그대로 넘긴다
                 "target_categories": categories,
                 "preferred_platforms": platforms,
                 "target_audience": result.target_audience,
                 "ad_themes": result.ad_themes,
                 "content_tone": result.content_tone,
-                # 패스스루 (원본 그대로 반환)
-                "budget_max": budget_max,
-                "budget": budget,
-                "priority_factors": priority_factors or [],
-                "ad_goal": ad_goal,
-                "content_format": content_format or ["피드"],
-                "post_duration": post_duration or "1개월",
-                "exclude_types": exclude_types or [],
-                "competitor_brands": competitor_brands or [],
+                # 광고주 입력값 (참고용 — 추천 도구가 직접 읽으므로 넘기지 않아도 된다)
+                "budget": campaign.budget,
+                "budget_max": campaign.budget_max,
+                "priority_factors": list(campaign.priority_factors),
+                "ad_goal": campaign.ad_goal,
+                "content_format": list(campaign.content_format) or ["피드"],
+                "post_duration": campaign.post_duration or "1개월",
+                "exclude_types": list(campaign.exclude_types),
+                "competitor_brands": list(campaign.competitor_brands),
             },
             ensure_ascii=False,
         )

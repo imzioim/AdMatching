@@ -31,40 +31,25 @@ from langchain_core.tools import tool
 def call_recommendation_agent(
     target_categories: list[str],
     preferred_platforms: list[str],
-    budget_max: int = None,
-    priority_factors: list[str] = None,
-    ad_concept: str = "",
-    ad_item: str = "",
-    advertiser: str = "",
-    ad_goal: str = "",
     target_audience: str = "",
     ad_themes: list[str] = None,
     content_tone: str = "",
-    content_format: list[str] = None,
-    post_duration: str = "1개월",
-    exclude_types: list[str] = None,
     budget: str = None,
-    competitor_brands: list[str] = None,
+    exclude_types: list[str] = None,
 ) -> str:
     """추천 Agent를 호출하여 인플루언서 추천 결과를 반환합니다. (현재 Mock)
 
+    광고주가 입력한 값(예산·우선 고려 요소·제외 유형·게시 조건 등)은 이 도구가 직접
+    읽으므로 **옮겨 적지 마세요.** 아래 인자만 넘기면 됩니다.
+
     Args:
-        target_categories: 타겟 카테고리 목록
-        preferred_platforms: 선호 플랫폼 목록
-        budget_max: 최대 예산 (원). 예산이 팔로워 범위도 결정하므로 팔로워 조건 별도 불필요.
-        budget: 예산 구간 라벨(예: "10만~50만원"). 실제 추천은 이 라벨을 우선 사용한다.
-        priority_factors: 우선 고려 요소 목록
-        ad_concept: 광고 컨셉
-        ad_item: 광고 제품/서비스명
-        advertiser: 광고주명
-        ad_goal: 광고 목표
-        target_audience: 타겟 오디언스 설명 (자유 텍스트)
-        ad_themes: 광고 테마 키워드 목록
-        content_tone: 콘텐츠 톤 설명 (자유 텍스트)
-        content_format: 콘텐츠 형식 (피드/릴스/스토리)
-        post_duration: 계약 기간 (1개월/3개월/6개월/1년)
-        exclude_types: 제외할 인플루언서 유형 목록 (하드 필터)
-        competitor_brands: 광고주가 지정한 경쟁사 브랜드명 목록
+        target_categories: `parse_ad_request`가 추출한 타겟 카테고리 목록
+        preferred_platforms: `parse_ad_request`가 추출한 선호 플랫폼 목록
+        target_audience: `parse_ad_request`가 추출한 타겟 오디언스
+        ad_themes: `parse_ad_request`가 추출한 광고 테마
+        content_tone: `parse_ad_request`가 추출한 콘텐츠 톤
+        budget: **재시도할 때만** 넘기세요. `relax_budget`이 완화해 준 예산 구간 라벨.
+        exclude_types: **재시도할 때만** 넘기세요. 항목을 덜어낸 제외 유형 목록.
     """
     mock_recommendations = [
         {

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Optional
 
 from deepagents import create_deep_agent
 
+from adapters.outbound.agent.supervisor.campaign_context import CampaignContext
 from adapters.outbound.agent.supervisor.parse_tools import create_parse_ad_request_tool
 from adapters.outbound.agent.supervisor.recommendation_tool import create_call_recommendation_tool
 from adapters.outbound.agent.supervisor.mock.report_mock import call_report_agent
@@ -80,6 +81,8 @@ class SupervisorFactory:
             tools=tools,
             system_prompt=SUPERVISOR_SYSTEM_PROMPT,
             middleware=[ProgressEmitterMiddleware("supervisor")],
+            # UI 입력을 요청별 context로 받는다 — LLM이 값을 재타이핑하지 않게(campaign_context 참고)
+            context_schema=CampaignContext,
         )
 
         return agent

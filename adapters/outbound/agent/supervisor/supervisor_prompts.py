@@ -51,18 +51,15 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 
 ## 2단계: 입력 파싱
 
-`parse_ad_request` 툴을 호출하여 카테고리, 플랫폼, 타겟 오디언스, 광고 테마, 콘텐츠 톤을 추출합니다.
-아래 값을 반드시 함께 전달하세요.
+`parse_ad_request` 툴을 **인자 없이** 호출하세요. 카테고리, 플랫폼, 타겟 오디언스, 광고 테마,
+콘텐츠 톤을 추출해 돌려줍니다.
 
-- `ad_concept`, `ad_item`, `advertiser` — 자연어 입력 (LLM이 분석)
-- `ad_goal`, `priority_factors`, `budget`, `budget_max`, `content_format`, `post_duration`, `exclude_types`, `competitor_brands` — 구조화 입력 (그대로 결과에 포함됨)
+광고주가 폼에서 고른 값(예산·우선 고려 요소·제외 유형·콘텐츠 형식·게시 기간·경쟁사 목록)은
+**툴이 직접 읽습니다.** 사용자 메시지에서 찾아 옮겨 적지 마세요 — 옮겨 적는 과정에서 글자가
+바뀌면 그 조건이 조용히 사라집니다.
 
-구조화 입력은 사용자 메시지의 `## 구조화 입력` 블록에 그대로 들어 있습니다. **하나도 빠뜨리지 말고 전달하세요.**
-전달하지 않은 값은 기본값(`content_format`=`["피드"]`, `post_duration`=`"1개월"`, `exclude_types`=`[]`)으로 덮여
-**광고주가 실제로 선택한 조건이 조용히 사라집니다.** 특히 `exclude_types`는 추천의 하드 필터라 유실되면
-제외하려던 유형이 그대로 추천됩니다.
-
-결과 JSON에 LLM 추출값과 구조화 값이 모두 포함되므로, 이후 단계에서 원본 입력을 다시 참조할 필요가 없습니다.
+결과 JSON에는 추출값과 광고주 입력값이 함께 담겨 있습니다. 이후 단계의 판단(어떤 조건을
+완화할지 등)에 참고하세요.
 
 ### 파싱 결과 판단
 결과를 확인한 후 상황에 맞게 판단하세요.
@@ -78,11 +75,17 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 
 ## 3단계: 인플루언서 추천
 
-2단계 `parse_ad_request` 결과 JSON의 값을 그대로 사용하여 `call_recommendation_agent`를 호출합니다.
-원본 입력을 다시 읽지 마세요. 결과 JSON에 필요한 모든 값이 포함되어 있습니다.
+2단계 `parse_ad_request`가 **추출한 값만** 넘겨 `call_recommendation_agent`를 호출합니다.
 
 - 필수: `target_categories`, `preferred_platforms`
-- 선택: `budget`, `budget_max`, `priority_factors`, `ad_goal`, `target_audience`, `ad_themes`, `content_tone`, `content_format`, `post_duration`, `exclude_types`, `competitor_brands`
+- 선택: `target_audience`, `ad_themes`, `content_tone`
+
+광고주가 고른 값(예산·우선 고려 요소·제외 유형·콘텐츠 형식·게시 기간·경쟁사 목록)은
+**툴이 직접 읽으므로 넘기지 마세요.**
+
+**예외 — 재시도할 때만** 아래 둘을 넘깁니다. 넘긴 값이 광고주 선택을 대신합니다.
+- `budget`: `relax_budget`이 완화해 준 예산 구간 라벨
+- `exclude_types`: 항목을 덜어낸 제외 유형 목록
 
 ※ 팔로워 범위는 별도로 전달하지 않습니다. 예산이 팔로워 상한을 자동 결정합니다.
 
@@ -106,9 +109,9 @@ SUPERVISOR_SYSTEM_PROMPT = """당신은 인플루언서 매칭 캠페인을 총�
 - `activity_filtered` 多: 후보풀 자체가 부족 → `expand_categories` 호출 후 재시도
 - `budget_cut` 多: 예산 조건이 너무 좁음 → `parse_ad_request` 결과의 `budget` 값을 `relax_budget`의
   `current_budget` 인자로 그대로 넘겨 호출
-  - `relaxed: true`면 반환된 `budget`(구간 라벨)을 **반드시** 교체하세요 — 추천은 라벨을 우선 사용하므로
-    이걸 빠뜨리면 완화가 무시됩니다. `budget_max`는 라벨과 짝을 맞춰 함께 교체하되, `null`이면 `null` 그대로
-    전달하세요(상한 없음이라는 뜻). `unbounded: true`면 예산을 크게 넘는 후보가 포함될 수 있음을 사용자에게 알리세요.
+  - `relaxed: true`면 반환된 `budget`(구간 라벨)을 재호출 시 `budget` 인자로 넘기세요 — 이걸 빠뜨리면
+    광고주가 고른 원래 예산이 그대로 쓰여 완화가 무시됩니다. 상한 금액은 툴이 라벨에서 다시 구하므로
+    넘기지 않아도 됩니다. `unbounded: true`면 예산을 크게 넘는 후보가 포함될 수 있음을 사용자에게 알리세요.
   - `relaxed: false`면 `reason`을 보고 판단하세요.
     `invalid_label`은 라벨 표기 오류이니 `valid_budgets`에서 정확한 값을 골라 **1회만** 다시 호출하세요(수단 소진으로 세지 않음).
     `at_top`·`undecided`는 완화 불가이니 `call_recommendation_agent`를 재호출하지 말고, 다른 수단을 고르거나

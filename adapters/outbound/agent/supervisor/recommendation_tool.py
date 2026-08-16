@@ -13,7 +13,10 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Optional
 
-from langchain_core.tools import tool
+from langchain.tools import ToolRuntime, tool
+
+from adapters.outbound.agent.recommendation.logic.scoring import budget_max_won
+from adapters.outbound.agent.supervisor.campaign_context import CampaignContext, resolve
 
 from adapters.outbound.agent.recommendation.recommendation_agent_factory import (
     run_recommendation,
@@ -37,60 +40,59 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
     def call_recommendation_agent(
         target_categories: list[str],
         preferred_platforms: list[str],
-        budget_max: Optional[int] = None,
-        priority_factors: Optional[list[str]] = None,
-        ad_concept: str = "",
-        ad_item: str = "",
-        advertiser: str = "",
-        ad_goal: str = "",
+        runtime: ToolRuntime[CampaignContext],
         target_audience: str = "",
         ad_themes: Optional[list[str]] = None,
         content_tone: str = "",
-        content_format: Optional[list[str]] = None,
-        post_duration: str = "1개월",
-        exclude_types: Optional[list[str]] = None,
         budget: Optional[str] = None,
-        competitor_brands: Optional[list[str]] = None,
+        exclude_types: Optional[list[str]] = None,
     ) -> str:
         """추천 Agent를 호출하여 인플루언서 추천 결과를 반환합니다.
 
+        광고주가 입력한 값(예산·우선 고려 요소·제외 유형·게시 조건 등)은 이 도구가 직접
+        읽으므로 **옮겨 적지 마세요.** 아래 인자만 넘기면 됩니다.
+
         Args:
-            target_categories: 타겟 카테고리 목록
-            preferred_platforms: 선호 플랫폼 목록
-            budget_max: 최대 예산 (원). 예산이 팔로워 범위도 결정하므로 팔로워 조건 별도 불필요.
-            priority_factors: 우선 고려 요소 목록
-            ad_concept: 광고 컨셉
-            ad_item: 광고 제품/서비스명
-            advertiser: 광고주명
-            ad_goal: 광고 목표
-            target_audience: 타겟 오디언스 설명 (자유 텍스트, 추천은 현재 미사용)
-            ad_themes: 광고 테마 키워드 목록 (추천은 현재 미사용)
-            content_tone: 콘텐츠 톤 설명 (자유 텍스트) → 내부 brand_tone으로 매핑
-            content_format: 콘텐츠 형식 (피드/릴스/스토리)
-            post_duration: 계약 기간 (1개월/3개월/6개월/1년)
-            exclude_types: 제외할 인플루언서 유형 목록 (하드 필터)
-            competitor_brands: 광고주가 지정한 경쟁사 브랜드명 목록. '최근 경쟁사 광고 이력이 있는
-                계정'을 제외 유형으로 고른 경우, 이 브랜드와 협업 이력이 있는 후보가 제외된다.
-                목록이 비어 있으면 해당 필터는 적용되지 않는다.
-            budget: 예산 구간 라벨(예: "10만~50만원"). 주어지면 budget_max보다 우선(무손실).
+            target_categories: `parse_ad_request`가 추출한 타겟 카테고리 목록
+            preferred_platforms: `parse_ad_request`가 추출한 선호 플랫폼 목록
+            target_audience: `parse_ad_request`가 추출한 타겟 오디언스 (추천은 현재 미사용)
+            ad_themes: `parse_ad_request`가 추출한 광고 테마 (추천은 현재 미사용)
+            content_tone: `parse_ad_request`가 추출한 콘텐츠 톤 → 내부 brand_tone으로 매핑
+            budget: **재시도할 때만** 넘기세요. `relax_budget`이 완화해 준 예산 구간 라벨.
+                생략하면 광고주가 고른 예산을 그대로 씁니다.
+            exclude_types: **재시도할 때만** 넘기세요. 항목을 덜어낸 제외 유형 목록.
+                생략하면 광고주가 고른 목록을 그대로 씁니다.
         """
-        # map_input이 필요로 하는 평면 입력. 없는 리스트 인자는 []/None으로 정규화한다.
-        # (RecommendationRequest에 없는 여분 키는 map_input이 무시한다.)
+        # 광고주 입력은 context에서 직접 읽는다 — LLM이 값을 재타이핑하면 표기가 흔들려
+        # 조용히 뭉개질 수 있다(예산 라벨의 물결 한 글자로 예산 필터가 통째로 풀린다).
+        campaign = resolve(runtime)
+
+        # 복구 도구가 바꾼 값만 인자로 덮어쓴다. 예산은 라벨이 정본이라, 완화된 라벨이 오면
+        # 짝이 되는 상한도 라벨에서 다시 구한다(LLM이 둘을 따로 넘기다 어긋나는 걸 막는다).
+        effective_budget = budget or campaign.budget
+        effective_budget_max = (
+            budget_max_won(budget) if budget else campaign.budget_max
+        )
+        effective_excludes = (
+            list(exclude_types) if exclude_types is not None else list(campaign.exclude_types)
+        )
+
+        # map_input이 필요로 하는 평면 입력. (RecommendationRequest에 없는 여분 키는 무시된다.)
         request = {
-            "ad_concept": ad_concept,
-            "ad_item": ad_item,
-            "advertiser": advertiser,
-            "ad_goal": ad_goal,
-            "priority_factors": priority_factors or [],
+            "ad_concept": campaign.ad_concept,
+            "ad_item": campaign.ad_item,
+            "advertiser": campaign.advertiser,
+            "ad_goal": campaign.ad_goal,
+            "priority_factors": list(campaign.priority_factors),
             "target_categories": target_categories or [],
             "preferred_platforms": preferred_platforms or [],
-            "budget_max": budget_max,
-            "budget": budget,
-            "content_format": content_format,
-            "post_duration": post_duration,
+            "budget_max": effective_budget_max,
+            "budget": effective_budget,
+            "content_format": list(campaign.content_format) or None,
+            "post_duration": campaign.post_duration or "1개월",
             "content_tone": content_tone,
-            "exclude_types": exclude_types,
-            "competitor_brands": competitor_brands,
+            "exclude_types": effective_excludes,
+            "competitor_brands": list(campaign.competitor_brands) or None,
             # 추천 미사용(map_input이 무시) — supervisor 계약 유지를 위해 전달
             "target_audience": target_audience,
             "ad_themes": ad_themes,

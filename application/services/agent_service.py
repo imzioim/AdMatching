@@ -189,13 +189,45 @@ class AgentService:
             files=files,
         )
 
+    def _build_campaign_context(self, agent_input: AgentInput):
+        """UI 입력을 요청별 context로 포장한다 — supervisor 경로에서만 쓴다.
+
+        LLM이 폼 선택값을 인자로 재타이핑하지 않게 하는 통로다(campaign_context 참고).
+        supervisor를 안 쓰는 경로는 context_schema가 없으므로 None을 돌려준다.
+        """
+        if not self.use_supervisor:
+            return None
+        from adapters.outbound.agent.supervisor.campaign_context import CampaignContext
+
+        return CampaignContext(
+            ad_concept=agent_input.ad_concept,
+            ad_item=agent_input.ad_item,
+            advertiser=agent_input.advertiser,
+            ad_goal=agent_input.ad_goal,
+            priority_factors=tuple(agent_input.priority_factors or ()),
+            budget=agent_input.budget,
+            budget_max=agent_input.budget_max,
+            content_format=tuple(agent_input.content_format or ()),
+            post_duration=agent_input.post_duration or "",
+            exclude_types=tuple(agent_input.exclude_types or ()),
+            competitor_brands=tuple(agent_input.competitor_brands or ()),
+        )
+
+    def _invoke_kwargs(self, agent_input: AgentInput) -> dict:
+        """invoke/stream 공통 인자 — context는 supervisor 경로에서만 붙인다."""
+        kwargs = {"config": self._build_invoke_config()}
+        context = self._build_campaign_context(agent_input)
+        if context is not None:
+            kwargs["context"] = context
+        return kwargs
+
     def run_matching(self, agent_input: AgentInput) -> AgentOutput:
         """에이전트 매칭 실행 (동기 batch)."""
         input_text = self._format_input(agent_input)
         try:
             result = self.agent.invoke(
                 {"messages": [("user", input_text)]},
-                config=self._build_invoke_config(),
+                **self._invoke_kwargs(agent_input),
             )
             return self._build_output(result)
         except Exception as e:
@@ -228,7 +260,7 @@ class AgentService:
         try:
             for namespace, mode, chunk in self.agent.stream(
                 {"messages": [("user", input_text)]},
-                config=self._build_invoke_config(),
+                **self._invoke_kwargs(agent_input),
                 stream_mode=["custom", "values"],
                 subgraphs=True,
             ):
@@ -274,7 +306,15 @@ class AgentService:
         return steps
 
     def _format_input(self, agent_input: AgentInput) -> str:
-        """에이전트 입력 포맷팅."""
+        """에이전트 입력 포맷팅 — supervisor가 **읽고 판단할** 내용만 담는다.
+
+        폼 선택값(예산·우선 고려 요소·제외 유형·게시 조건)은 여기 넣지 않는다. 평문에 적으면
+        LLM이 그걸 tool 인자로 **옮겨 적어야** 하고, 그 과정에서 표기가 흔들려 조용히
+        뭉개진다(campaign_context 참고). 대신 요청별 context로 tool에 직접 전달한다.
+
+        여기 남는 건 1단계 입력 분류(공격/서비스 범위 외 판별)와 카테고리·톤 추출에
+        필요한 자유 텍스트다 — 이건 LLM이 실제로 **읽어야** 하는 값이다.
+        """
         priority_str = ", ".join(agent_input.priority_factors) if agent_input.priority_factors else "없음"
         exclude_str = ", ".join(agent_input.exclude_types) if agent_input.exclude_types else "없음"
         follower_str = (
@@ -290,16 +330,9 @@ class AgentService:
 광고 목표: {agent_input.ad_goal}
 우선 고려 요소: {priority_str}
 
-## 구조화 입력 (parse_ad_request에 그대로 전달)
-budget: {agent_input.budget}
-budget_max: {agent_input.budget_max}
-priority_factors: {agent_input.priority_factors}
-ad_goal: {agent_input.ad_goal}
-content_format: {agent_input.content_format or ["피드"]}
-post_duration: {agent_input.post_duration or "1개월"}
-exclude_types: {agent_input.exclude_types}
-competitor_brands: {agent_input.competitor_brands}
-
 ## 참고 정보
 선호 팔로워 규모: {follower_str} (참고용, 추천 에이전트에 직접 반영되지 않음)
-제외할 인플루언서 유형: {exclude_str}"""
+제외할 인플루언서 유형: {exclude_str}
+예산: {agent_input.budget}
+
+※ 위 값들은 도구가 직접 읽습니다. 인자로 옮겨 적지 마세요."""
