@@ -230,11 +230,13 @@ def build_recommendation_tools(
         ids = [c["influencer_id"] for c in pool]
         profiles = {p.influencer_id: p for p in repo.get_by_ids(ids)}
         exclude = set(brief.get("exclude_types") or [])
-        # 경쟁사 검사는 광고주가 유형을 고르고 + 경쟁사 목록을 입력했을 때만 성립한다.
-        # 목록 없이 유형만 고른 경우는 조용히 넘기지 않고 아래 요약에 사유를 남긴다.
+        # 경쟁사 검사는 광고주가 유형을 고르고 + **쓸 수 있는** 이름이 하나라도 있어야 성립한다.
+        # 입력이 있어도 전부 1글자면 판정에 쓰이지 않으므로(usable_competitor_targets),
+        # 원본 목록이 아니라 걸러진 결과로 판단해야 한다 — 아래 요약도 이 값으로 만든다.
         competitor_brands = brief.get("competitor_brands") or []
+        usable_competitors = scoring.usable_competitor_targets(competitor_brands)
         want_competitor = "최근 경쟁사 광고 이력이 있는 계정" in exclude
-        check_competitor = want_competitor and bool(competitor_brands)
+        check_competitor = want_competitor and bool(usable_competitors)
         check_ad_ratio = "광고 게시물 비율이 높은 계정" in exclude
         check_low_er = "팔로워 수 대비 참여율이 낮은 계정" in exclude
 
@@ -272,10 +274,23 @@ def build_recommendation_tools(
         # 4) 제외 목록 저장 + 요약 (점수가 아니라 '제외 대상'만 표시)
         _write_json("/excluded.json", excluded)
         summary = f"하드 필터 완료 → /excluded.json (제외 {len(excluded)}명 / 전체 {len(pool)}명)"
-        # 유형은 골랐는데 경쟁사 목록이 없으면 판정 자체가 불가능하다. 조용히 넘기면 광고주는
-        # 걸러졌다고 믿으므로, 건너뛴 사실을 요약에 남겨 상위 에이전트가 보고할 수 있게 한다.
-        if want_competitor and not competitor_brands:
-            summary += " ※ 경쟁사 브랜드 목록이 없어 '경쟁사 광고 이력' 필터는 건너뛰었습니다."
+        # 유형은 골랐는데 판정할 이름이 없으면 필터가 아무 일도 하지 않는다. 조용히 넘기면
+        # 광고주는 걸러졌다고 믿으므로, 사유를 요약에 남겨 상위 에이전트가 보고하게 한다.
+        # '목록이 아예 없음'과 '입력은 했는데 너무 짧음'은 광고주가 할 일이 달라 문구를 나눈다.
+        if want_competitor:
+            dropped = len([b for b in competitor_brands if str(b or "").strip()]) - len(usable_competitors)
+            if not usable_competitors:
+                why = (
+                    "브랜드명이 한 글자뿐이라 판정할 수 없어"
+                    if competitor_brands
+                    else "경쟁사 브랜드 목록이 없어"
+                )
+                summary += f" ※ {why} '경쟁사 광고 이력' 필터는 건너뛰었습니다."
+            elif dropped > 0:
+                summary += (
+                    f" ※ 한 글자 브랜드명 {dropped}개는 아무 브랜드에나 걸려 제외하고, "
+                    f"{len(usable_competitors)}개로 '경쟁사 광고 이력'을 판정했습니다."
+                )
         return summary
 
     # [브랜드적합·LLM] 톤·크리에이티브를 LLM으로 분석해 적합도 산출 → /scores_brandfit.json

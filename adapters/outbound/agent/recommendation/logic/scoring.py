@@ -214,6 +214,24 @@ def _normalize_brand(name: str) -> str:
     return unicodedata.normalize("NFKC", str(name or "")).lower().replace(" ", "").strip()
 
 
+# 부분 포함 매칭이라 1글자는 아무 브랜드에나 걸려 후보를 무차별 제거한다. 정규화(공백 제거)가
+# 길이 판정보다 먼저라 "L G"는 "lg"(2글자)로 살아남고 "그 "는 "그"(1글자)로 버려진다.
+_MIN_BRAND_NAME_LEN = 2
+
+
+def usable_competitor_targets(competitor_brands: Sequence[str]) -> list[str]:
+    """판정에 실제로 쓰이는 경쟁사 이름만 정규화해 돌려준다(너무 짧은 건 버림).
+
+    detect_competitor가 내부에서 쓰지만 **밖으로도 공개한다** — 호출측이
+    '입력은 있는데 쓸 수 있는 게 하나도 없다'를 구분해 안내할 수 있어야 하기 때문이다.
+    이걸 감춰 두면 1글자만 입력했을 때 필터가 조용히 아무 일도 안 한다.
+    """
+    return [
+        n for n in (_normalize_brand(b) for b in competitor_brands or ())
+        if len(n) >= _MIN_BRAND_NAME_LEN
+    ]
+
+
 def detect_competitor(profile: InfluencerProfile, competitor_brands: Sequence[str]) -> bool:
     """협업 이력에 광고주가 지정한 경쟁사가 있으면 True.
 
@@ -224,9 +242,10 @@ def detect_competitor(profile: InfluencerProfile, competitor_brands: Sequence[st
     지정한 목록과만 대조한다.
 
     매칭은 정규화(공백 제거·소문자) 후 부분 포함까지 인정한다 — '그린코스메틱'으로 지정해도
-    협업 이력의 '그린코스메틱 코리아'가 걸리도록. 다만 1글자 입력은 아무 데나 걸리므로 무시한다.
+    협업 이력의 '그린코스메틱 코리아'가 걸리도록. 실제로 쓰이는 이름은
+    usable_competitor_targets()가 정한다(1글자는 버려진다).
     """
-    targets = [n for n in (_normalize_brand(b) for b in competitor_brands or ()) if len(n) >= 2]
+    targets = usable_competitor_targets(competitor_brands)
     if not targets:
         return False
     for collab in profile.collaborated_brands:

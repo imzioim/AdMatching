@@ -245,6 +245,40 @@ class Test경쟁사_하드제외:
                            exclude_types=[_COMPETITOR_TYPE], competitor_brands=None)
         assert "건너뛰었습니다" in summary
 
+    def test_한_글자만_입력하면_적용되지_않는다(self, vfs):
+        """부분 포함 매칭이라 1글자는 아무 브랜드에나 걸린다 — 무차별 제거를 막는다."""
+        excluded = _run(vfs, [_profile("x", collabs=("내추럴뷰티",))],
+                        exclude_types=[_COMPETITOR_TYPE], competitor_brands=["내"])
+        assert excluded == {}
+
+    def test_한_글자만_입력해도_건너뛴_사실을_알린다(self, vfs):
+        """목록이 비었을 때와 같은 이유로 안내가 필요하다.
+
+        종전에는 원본 목록이 비었는지만 봐서, 1글자를 넣으면 **안내 없이 조용히**
+        아무도 걸러지지 않았다. 광고주 입장에선 목록을 채웠는데 아무 말이 없는 상태다.
+        """
+        summary = _summary(vfs, [_profile("x", collabs=("내추럴뷰티",))],
+                           exclude_types=[_COMPETITOR_TYPE], competitor_brands=["내"])
+        assert "건너뛰었습니다" in summary
+        assert "한 글자" in summary, "목록 없음과 구분되는 사유가 드러나야 한다"
+
+    def test_쓸_수_있는_이름과_한_글자가_섞이면_적용하고_버린_수를_알린다(self, vfs):
+        """일부만 버려진 경우 — 필터는 동작하되 무엇이 빠졌는지 보고한다."""
+        excluded = _run(vfs, [_profile("x", collabs=("내추럴뷰티",))],
+                        exclude_types=[_COMPETITOR_TYPE], competitor_brands=["내추럴뷰티", "그"])
+        assert "x" in excluded  # 정상 이름으로는 판정된다
+
+        summary = _summary(vfs, [_profile("x", collabs=("내추럴뷰티",))],
+                           exclude_types=[_COMPETITOR_TYPE], competitor_brands=["내추럴뷰티", "그"])
+        assert "건너뛰었습니다" not in summary  # 건너뛴 게 아니다
+        assert "1개" in summary and "한 글자" in summary
+
+    def test_공백은_길이_판정_전에_제거된다(self, vfs):
+        """'L G'는 정규화 후 'lg'(2글자)라 살아남는다 — 짧은 영문 브랜드가 잘리면 안 된다."""
+        excluded = _run(vfs, [_profile("x", collabs=("LG생활건강",))],
+                        exclude_types=[_COMPETITOR_TYPE], competitor_brands=["L G"])
+        assert "x" in excluded
+
     def test_유형을_고르지_않았으면_건너뜀_안내도_하지_않는다(self, vfs):
         summary = _summary(vfs, [_profile("x")], exclude_types=[], competitor_brands=None)
         assert "건너뛰었습니다" not in summary
