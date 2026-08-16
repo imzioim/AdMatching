@@ -23,34 +23,28 @@ def _req(**overrides) -> dict:
 
 
 class TestBudget:
-    """예산 구간 결정 — 라벨(무손실) 우선, 없으면 budget_max(원) 폴백."""
+    """예산 구간 결정 — 라벨 하나가 정본. 알아볼 수 없으면 '아직 정해지지 않음'."""
 
-    # (라벨, 원) 두 입력을 일부러 충돌시켜 라벨이 이기는지 검증 — 둘 다 _req()에 넣는 입력값
     @pytest.mark.parametrize(
-        "label, budget_max",
+        "label",
         [
-            # int 폴백이었다면 "10만~50만원"으로 한 칸 밀렸을 값 (UI가 이 라벨을 100_000으로 보낸다)
-            ("10만원 미만", 100_000),
-            # budget_max가 None이라 int 경로로는 "아직 정해지지 않음"과 구분되지 않는 값
-            ("1000만원 이상", None),
+            "10만원 미만",      # 최하위 — 상한이 있는 구간
+            "1000만원 이상",    # 최상위 — 상한이 없는 구간
+            "아직 정해지지 않음",
         ],
     )
-    def test_라벨은_budget_max보다_우선한다(self, label, budget_max):
-        """라벨→int→구간 재변환에서 생기던 라운드트립 손실을 막는 경로."""
-        assert map_input(_req(budget=label, budget_max=budget_max))["budget"] == label
+    def test_유효한_라벨은_그대로_전달된다(self, label):
+        assert map_input(_req(budget=label))["budget"] == label
 
-    def test_라벨이_없으면_budget_max로_폴백한다(self):
-        assert map_input(_req(budget_max=300_000))["budget"] == "10만~50만원"
-
-    def test_유효하지_않은_라벨은_budget_max로_폴백한다(self):
-        req = _req(budget="예산 협의 후 결정", budget_max=300_000)
-        assert map_input(req)["budget"] == "10만~50만원"
-
-    def test_라벨도_budget_max도_없으면_미정이다(self):
+    def test_라벨이_없으면_미정이다(self):
         assert map_input(_req())["budget"] == "아직 정해지지 않음"
 
-    # supervisor LLM은 예산 라벨을 구조화 필드가 아니라 평문에서 **재타이핑**해 넘긴다.
-    # budget_max를 None으로 둬 int 폴백을 막고, 라벨만으로 살아나는지 본다.
+    def test_알아볼_수_없는_라벨도_미정이다(self):
+        """'미정'은 상한이 없어 예산 필터가 사실상 풀리는 값이다 — 그래서 살릴 수 있는 건
+        정규화로 살린다(아래). 그래도 못 살리면 여기로 떨어지는 게 유일한 선택지다."""
+        assert map_input(_req(budget="예산 협의 후 결정"))["budget"] == "아직 정해지지 않음"
+
+    # LLM이 라벨을 타이핑하는 경로(재시도 완화)에서 표기가 흔들릴 수 있다.
     @pytest.mark.parametrize(
         "typed",
         [
@@ -69,28 +63,12 @@ class TestBudget:
         크래시가 없어 더 안 보이는 종류다. `relax_budget`은 이미 같은 정규화를 쓰고 있었는데
         여기만 엄격해서, 같은 입력을 한쪽은 살리고 한쪽은 버리는 비대칭이 있었다.
         """
-        assert map_input(_req(budget=typed, budget_max=None))["budget"] == "10만~50만원"
+        assert map_input(_req(budget=typed))["budget"] == "10만~50만원"
 
     @pytest.mark.parametrize("garbage", ["알아서 해주세요", "50만원쯤", ""])
-    def test_정규화로도_못_살리는_값은_폴백으로_넘긴다(self, garbage):
+    def test_정규화로도_못_살리는_값은_미정이다(self, garbage):
         """관대해진 만큼 '무효를 유효로 오인'하지 않는지도 함께 고정한다."""
-        assert map_input(_req(budget=garbage, budget_max=None))["budget"] == "아직 정해지지 않음"
-        assert map_input(_req(budget=garbage, budget_max=300_000))["budget"] == "10만~50만원"
-
-    def test_알_수_없는_제외_유형은_갈라내고_버린_목록을_남긴다(self):
-        """`in exclude` 멤버십에서 조용히 안 걸리는 값을 경계에서 먼저 가려낸다.
-
-        조용히 버리기만 하면 그것대로 안 보이므로, 버린 목록도 함께 내보내
-        하드필터 단계가 *"알 수 없는 제외 유형 N개는 적용하지 못했습니다"* 를 남긴다.
-        """
-        out = map_input(_req(exclude_types=["광고 게시물 비율이 높은 계정", "논란 있는 계정"]))
-        assert out["exclude_types"] == ["광고 게시물 비율이 높은 계정"]
-        assert out["unrecognized_exclude_types"] == ["논란 있는 계정"]
-
-    def test_전부_유효하면_버린_목록은_비어_있다(self):
-        """정상 경로(UI 선택값이 context로 그대로 옴)에선 항상 이 상태여야 한다."""
-        out = map_input(_req(exclude_types=["팔로워 수 대비 참여율이 낮은 계정"]))
-        assert out["unrecognized_exclude_types"] is None
+        assert map_input(_req(budget=garbage))["budget"] == "아직 정해지지 않음"
 
     def test_map_input과_relax_budget이_같은_정규화를_쓴다(self):
         """서로 다른 기준을 쓰면 완화는 되는데 적용은 안 되는(또는 그 반대) 상태가 된다."""
@@ -98,24 +76,6 @@ class TestBudget:
         from adapters.outbound.agent.supervisor import recovery_tools
 
         assert recovery_tools._normalize_budget_label is scoring.normalize_budget_label
-
-    # won(입력, 원) → expected(정답, 구간 라벨) 변환 매핑 검증 — expected는 비교 대상일 뿐 _req()에 안 넣음
-    @pytest.mark.parametrize(
-        "won, expected",
-        [
-            (99_999, "10만원 미만"),
-            (100_000, "10만~50만원"),
-            (500_000, "10만~50만원"),
-            (500_001, "50만~100만원"),
-            (1_000_000, "50만~100만원"),
-            (3_000_000, "100만~300만원"),
-            (5_000_000, "300만~500만원"),
-            (10_000_000, "500만~1000만원"),
-            (10_000_001, "1000만원 이상"),
-        ],
-    )
-    def test_budget_max_구간_경계(self, won, expected):
-        assert map_input(_req(budget_max=won))["budget"] == expected
 
 
 class TestAdGoal:
@@ -201,6 +161,21 @@ class TestProductText:
 
 
 class TestExcludeTypes:
+    def test_알_수_없는_제외_유형은_갈라내고_버린_목록을_남긴다(self):
+        """`in exclude` 멤버십에서 조용히 안 걸리는 값을 경계에서 먼저 가려낸다.
+
+        조용히 버리기만 하면 그것대로 안 보이므로, 버린 목록도 함께 내보내
+        하드필터 단계가 *"알 수 없는 제외 유형 N개는 적용하지 못했습니다"* 를 남긴다.
+        """
+        out = map_input(_req(exclude_types=["광고 게시물 비율이 높은 계정", "논란 있는 계정"]))
+        assert out["exclude_types"] == ["광고 게시물 비율이 높은 계정"]
+        assert out["unrecognized_exclude_types"] == ["논란 있는 계정"]
+
+    def test_전부_유효하면_버린_목록은_비어_있다(self):
+        """정상 경로(UI 선택값이 context로 그대로 옴)에선 항상 이 상태여야 한다."""
+        out = map_input(_req(exclude_types=["팔로워 수 대비 참여율이 낮은 계정"]))
+        assert out["unrecognized_exclude_types"] is None
+
     def test_그대로_전달된다(self):
         types = ["광고 게시물 비율이 높은 계정"]
         assert map_input(_req(exclude_types=types))["exclude_types"] == types

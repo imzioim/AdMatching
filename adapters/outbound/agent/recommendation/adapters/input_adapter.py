@@ -26,6 +26,9 @@ _VALID_BUDGETS = frozenset(get_args(BudgetRange))
 _VALID_AD_GOALS = frozenset(get_args(AdGoal))
 # exclude_types 각 항목이 유효한 ExcludeType인지 런타임 검증용.
 _VALID_EXCLUDE_TYPES = frozenset(get_args(ExcludeType))
+# 알아볼 수 없는 예산 라벨이 떨어지는 자리. 상한이 없어 예산 필터가 사실상 풀리는 값이라
+# 여기로 떨어뜨리는 건 '판정 불가'를 뜻하지 '무제한 예산'을 뜻하지 않는다.
+_BUDGET_UNDECIDED = "아직 정해지지 않음"
 
 
 class RecommendationRequest(TypedDict, total=False):
@@ -43,8 +46,7 @@ class RecommendationRequest(TypedDict, total=False):
     # supervisor가 파싱한 값 (있으면 활용)
     target_categories: list[str]
     preferred_platforms: list[str]
-    budget_max: Optional[int]  # 원(KRW) — 없으면 '아직 정해지지 않음'
-    budget: Optional[BudgetRange]  # 예산 구간 라벨. 있으면 budget_max보다 우선(무손실 경로)
+    budget: Optional[BudgetRange]  # 예산 구간 라벨 — 추천이 쓰는 유일한 예산 값
     min_followers: Optional[int]
     max_followers: Optional[int]
     # 추천 sub-agent 요청 항목 (협의 중 — 없으면 무시)
@@ -73,44 +75,16 @@ _CATEGORY_HINT = {
 }
 
 
-def _won_to_budget_bucket(won: Optional[int]) -> str:
-    """budget_max(원)를 CampaignInput.budget 구간 Literal로 변환 (상한 포함 기준)."""
-    if won is None:
-        return "아직 정해지지 않음"
-    if won < 100_000:
-        return "10만원 미만"
-    if won <= 500_000:
-        return "10만~50만원"
-    if won <= 1_000_000:
-        return "50만~100만원"
-    if won <= 3_000_000:
-        return "100만~300만원"
-    if won <= 5_000_000:
-        return "300만~500만원"
-    if won <= 10_000_000:
-        return "500만~1000만원"
-    return "1000만원 이상"
-
-
 def _resolve_budget(req: RecommendationRequest) -> str:
-    """예산 구간 결정 — 라벨(budget)이 기본 경로, budget_max(원)는 폴백.
+    """예산 구간 결정 — 라벨을 정규화해 대조하고, 못 알아보면 '아직 정해지지 않음'.
 
-    라벨은 **정규화한 뒤** 대조한다. 표기 흔들림(물결 변형·앞뒤 공백) 하나로 라벨이
-    무효가 되면 '아직 정해지지 않음'(상한 없음)으로 떨어져 **예산 조건이 통째로
-    사라진다** — 크래시가 없어 더 안 보인다. `relax_budget`도 같은 정규화를 쓴다.
-
-    지금 supervisor 경로에서는 흔들린 라벨이 여기까지 오지 않는다. UI 선택값은 context로
-    직접 오고(LLM을 안 거친다), 재시도 override는 `recommendation_tool`이 먼저 정규화해
-    유효할 때만 넘긴다. 그래도 여기서 막는 건 **경계가 호출자를 가리지 않기 때문**이다 —
-    지금 호출자가 하나뿐이라는 사실에 기대면, 다음 호출자가 생길 때 조용히 뚫린다.
-
-    int 폴백은 라벨이 아예 없거나 정규화로도 못 살릴 때만 탄다(경계값 손실 가능:
-    '10만원 미만'의 상한 100,000이 되돌릴 때 '10만~50만원'으로 한 칸 밀린다).
+    표기가 조금 흔들려도(물결 변형·앞뒤 공백) 정규화로 살려 쓴다. 못 살리면 상한이 없는
+    '아직 정해지지 않음'이 되어 **예산 조건이 통째로 사라지므로**, 살릴 수 있는 건 살린다.
+    `relax_budget`도 같은 정규화를 쓴다 — 한쪽만 관대하면 같은 입력을 한쪽은 살리고
+    한쪽은 버린다.
     """
     label = normalize_budget_label(req.get("budget"))
-    if label in _VALID_BUDGETS:
-        return label
-    return _won_to_budget_bucket(req.get("budget_max"))
+    return label if label in _VALID_BUDGETS else _BUDGET_UNDECIDED
 
 
 def _split_exclude_types(raw: Optional[list[str]]) -> tuple[list[str], list[str]]:
@@ -176,9 +150,7 @@ def map_input(req: RecommendationRequest) -> CampaignInput:
     """supervisor RecommendationRequest → 파이프라인 CampaignInput.
 
     필드별 처리:
-      - `budget`      라벨을 정규화해 쓰고, 못 살리면 `budget_max`(원)를 구간으로 환산한다.
-                      둘 다 없으면 '아직 정해지지 않음'. **`budget_max`는 입력 전용이라
-                      결과에 실리지 않는다** — 파이프라인은 구간 라벨만 쓴다.
+      - `budget`      라벨을 정규화해 쓴다. 못 알아보면 '아직 정해지지 않음'.
       - `ad_goal`     `AdGoal`에 없으면 '잘 모르겠어요'(균형)로 떨어뜨린다.
       - `exclude_types`  `ExcludeType`에 있는 것만 남기고, 나머지는
                       `unrecognized_exclude_types`로 갈라 내보낸다(무시된 사실을 알리기 위해).

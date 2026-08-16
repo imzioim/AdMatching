@@ -138,7 +138,7 @@ def test_완화_결과가_추천_입력까지_반영된다():
     original = "100만~300만원"
 
     # 1차 호출 — 추천이 보는 예산
-    before = map_input({**base, "budget": original, "budget_max": budget_max_won(original)})
+    before = map_input({**base, "budget": original})
     assert before["budget"] == original
 
     # supervisor: budget_cut 多 → relax_budget 호출 → 반환값으로 파라미터 교체 후 재호출
