@@ -171,11 +171,20 @@ def _normalize_content_format(labels: Optional[list[str]]) -> Optional[list[Cont
 def map_input(req: RecommendationRequest) -> CampaignInput:
     """supervisor RecommendationRequest → 파이프라인 CampaignInput.
 
-    ad_goal·priority_factors는 필수 입력이라 그대로 전달한다(기본값 fallback 없음).
-    budget_max는 없으면 '아직 정해지지 않음', exclude_types는 없으면 무시(None).
-    content_format은 supervisor UI 라벨(한글)을 내부 코드(feed/reels/story/live)로 정규화한다.
-    post_duration은 스토리 전용 "" 빈값을 None으로 흡수한다. content_tone은 brand_tone으로 매핑.
-    min/max_followers·preferred_platforms는 현재 파이프라인 미사용(향후 필터 단계로 확장 여지).
+    필드별 처리:
+      - `budget`      라벨을 정규화해 쓰고, 못 살리면 `budget_max`(원)를 구간으로 환산한다.
+                      둘 다 없으면 '아직 정해지지 않음'. **`budget_max`는 입력 전용이라
+                      결과에 실리지 않는다** — 파이프라인은 구간 라벨만 쓴다.
+      - `ad_goal`     `AdGoal`에 없으면 '잘 모르겠어요'(균형)로 떨어뜨린다.
+      - `exclude_types`  `ExcludeType`에 있는 것만 남기고, 나머지는
+                      `unrecognized_exclude_types`로 갈라 내보낸다(무시된 사실을 알리기 위해).
+      - `content_format` supervisor UI 라벨(한글)을 내부 코드(feed/reels/story/live)로 정규화.
+      - `post_duration`  스토리 전용 "" 빈값을 None으로 흡수.
+      - `content_tone`   이름만 바꿔 `brand_tone`으로 매핑.
+      - `priority_factors`  그대로 전달(모르는 라벨은 소비 지점이 알아서 무시한다).
+
+    `min/max_followers`·`preferred_platforms`·`target_audience`·`ad_themes`는 현재 파이프라인
+    미사용이라 결과에 넣지 않는다(supervisor는 계약 유지를 위해 보내지만 여기서 끊는다).
     """
     # 경계(anti-corruption)에서 신뢰된 supervisor 문자열을 CampaignInput 타입으로 확정한다.
     # (budget/ad_goal/priority_factors/exclude_types는 느슨한 str → 엄격한 Literal 변환)
