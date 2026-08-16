@@ -53,6 +53,13 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
         광고주가 입력한 값(예산·우선 고려 요소·제외 유형·게시 조건 등)은 이 도구가 직접
         읽으므로 **옮겨 적지 마세요.** 아래 인자만 넘기면 됩니다.
 
+        `budget`·`exclude_types`만 예외입니다. 이 둘은 **복구 도구가 방금 만들어낸 값**이라
+        도구가 알 수 없어, 완화했을 때만 인자로 알려줘야 합니다.
+          - 넘기면 → 그 값이 광고주 선택을 대신합니다
+          - 안 넘기면 → 광고주가 고른 값이 그대로 쓰입니다
+        그래서 1차 호출에는 넘기지 않는 게 맞습니다. 넘기면 이미 도구가 가진 값을 굳이
+        옮겨 적는 셈이고, 그 과정에서 글자가 바뀌면 그 조건이 조용히 사라집니다.
+
         Args:
             target_categories: `parse_ad_request`가 추출한 타겟 카테고리 목록
             preferred_platforms: `parse_ad_request`가 추출한 선호 플랫폼 목록
