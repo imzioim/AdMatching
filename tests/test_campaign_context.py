@@ -112,6 +112,28 @@ class Test복구_도구가_바꾼_값만_덮어쓴다:
         seen = _call(captured, budget="300만~500만원")
         assert seen["budget_max"] == 5_000_000  # context의 3,000,000이 아니다
 
+    def test_표기가_흔들린_완화_라벨도_받아준다(self, captured):
+        """supervisor가 라벨을 재타이핑하는 유일하게 남은 경로다 — 여기선 흔들릴 수 있다."""
+        seen = _call(captured, budget="300만∼500만원")  # 유니코드 물결
+        assert seen["budget"] == "300만~500만원"
+        assert seen["budget_max"] == 5_000_000
+
+    def test_알아볼_수_없는_완화는_무시하고_광고주_예산을_지킨다(self, captured):
+        """가장 관대한 쪽으로 떨어지면 안 된다.
+
+        그대로 흘려보내면 상한이 None이 되는데 그건 '무제한'이라, 완화하려다
+        **예산 필터를 통째로 푸는** 셈이 된다. 완화 요청을 무시하는 편이 낫다.
+        """
+        seen = _call(captured, budget="적당히 올려줘")
+        assert seen["budget"] == "100만~300만원"      # 광고주 선택 유지
+        assert seen["budget_max"] == 3_000_000        # None(무제한)이 아니다
+
+    def test_최상위_구간_완화는_상한_없음이_정상이다(self, captured):
+        """'1000만원 이상'의 상한 None은 유효한 값이다 — 위 무효 케이스와 구분한다."""
+        seen = _call(captured, budget="1000만원 이상")
+        assert seen["budget"] == "1000만원 이상"
+        assert seen["budget_max"] is None
+
     def test_제외_유형_완화가_반영된다(self, captured):
         seen = _call(captured, exclude_types=["광고 게시물 비율이 높은 계정"])
         assert seen["exclude_types"] == ["광고 게시물 비율이 높은 계정"]

@@ -15,7 +15,11 @@ from typing import TYPE_CHECKING, Optional
 
 from langchain.tools import ToolRuntime, tool
 
-from adapters.outbound.agent.recommendation.logic.scoring import budget_max_won
+from adapters.outbound.agent.recommendation.adapters.input_adapter import _VALID_BUDGETS
+from adapters.outbound.agent.recommendation.logic.scoring import (
+    budget_max_won,
+    normalize_budget_label,
+)
 from adapters.outbound.agent.supervisor.campaign_context import CampaignContext, resolve
 
 from adapters.outbound.agent.recommendation.recommendation_agent_factory import (
@@ -69,10 +73,15 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
 
         # 복구 도구가 바꾼 값만 인자로 덮어쓴다. 예산은 라벨이 정본이라, 완화된 라벨이 오면
         # 짝이 되는 상한도 라벨에서 다시 구한다(LLM이 둘을 따로 넘기다 어긋나는 걸 막는다).
-        effective_budget = budget or campaign.budget
-        effective_budget_max = (
-            budget_max_won(budget) if budget else campaign.budget_max
-        )
+        #
+        # 알아볼 수 없는 라벨이 오면 **완화 요청을 통째로 무시하고 광고주 선택을 유지한다.**
+        # 그대로 흘려보내면 상한이 None이 되는데 그건 '무제한'이라, 완화하려다 예산 필터를
+        # 통째로 푸는 셈이 된다. 못 알아들었을 때 가장 관대한 쪽으로 떨어지면 안 된다.
+        requested = normalize_budget_label(budget) if budget else ""
+        if requested in _VALID_BUDGETS:
+            effective_budget, effective_budget_max = requested, budget_max_won(requested)
+        else:
+            effective_budget, effective_budget_max = campaign.budget, campaign.budget_max
         effective_excludes = (
             list(exclude_types) if exclude_types is not None else list(campaign.exclude_types)
         )

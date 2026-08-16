@@ -249,9 +249,9 @@ def main():
             return
 
         ad_goal = ad_goal_select
-        # 예산은 라벨(budget)이 정본이다 — 추천이 라벨만 쓰고, int 라운드트립엔 손실이 있다
-        # ('10만원 미만'의 상한 100,000이 되돌릴 때 한 칸 밀리고, '1000만원 이상'과 '미정'은
-        # 둘 다 None이라 구분이 안 된다). budget_max는 라벨이 유실됐을 때만 쓰는 폴백이다.
+        # 예산은 라벨(budget)이 정본이다 — 추천 파이프라인이 라벨만 쓴다.
+        # budget_max는 map_input이 라벨을 못 알아볼 때만 쓰는 폴백이라, 드롭다운 값이
+        # 항상 유효한 이 경로에선 실제로 읽히지 않는다. 계약상 짝으로 함께 보낸다.
         budget_max = BUDGET_OPTIONS[budget_label]
         min_followers, max_followers = FOLLOWER_TIER_OPTIONS[follower_label]
         post_duration_val = "" if only_story else post_duration
