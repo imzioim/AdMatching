@@ -49,6 +49,41 @@ class TestBudget:
     def test_라벨도_budget_max도_없으면_미정이다(self):
         assert map_input(_req())["budget"] == "아직 정해지지 않음"
 
+    # supervisor LLM은 예산 라벨을 구조화 필드가 아니라 평문에서 **재타이핑**해 넘긴다.
+    # budget_max를 None으로 둬 int 폴백을 막고, 라벨만으로 살아나는지 본다.
+    @pytest.mark.parametrize(
+        "typed",
+        [
+            "10만∼50만원",    # 유니코드 물결
+            "10만～50만원",    # 전각 물결
+            "10만-50만원",    # 하이픈
+            "10만~50만원 ",   # 뒤 공백
+            " 10만~50만원",   # 앞 공백
+            "10만 ~ 50만원",  # 물결 주변 공백
+            "１０만~50만원",   # 전각 숫자
+        ],
+    )
+    def test_표기가_흔들려도_라벨로_복원된다(self, typed):
+        """정규화가 없으면 '아직 정해지지 않음'(상한 없음)으로 떨어져 예산 조건이 통째로 사라진다.
+
+        크래시가 없어 더 안 보이는 종류다. `relax_budget`은 이미 같은 정규화를 쓰고 있었는데
+        여기만 엄격해서, 같은 입력을 한쪽은 살리고 한쪽은 버리는 비대칭이 있었다.
+        """
+        assert map_input(_req(budget=typed, budget_max=None))["budget"] == "10만~50만원"
+
+    @pytest.mark.parametrize("garbage", ["알아서 해주세요", "50만원쯤", ""])
+    def test_정규화로도_못_살리는_값은_폴백으로_넘긴다(self, garbage):
+        """관대해진 만큼 '무효를 유효로 오인'하지 않는지도 함께 고정한다."""
+        assert map_input(_req(budget=garbage, budget_max=None))["budget"] == "아직 정해지지 않음"
+        assert map_input(_req(budget=garbage, budget_max=300_000))["budget"] == "10만~50만원"
+
+    def test_map_input과_relax_budget이_같은_정규화를_쓴다(self):
+        """서로 다른 기준을 쓰면 완화는 되는데 적용은 안 되는(또는 그 반대) 상태가 된다."""
+        from adapters.outbound.agent.recommendation.logic import scoring
+        from adapters.outbound.agent.supervisor import recovery_tools
+
+        assert recovery_tools._normalize_budget_label is scoring.normalize_budget_label
+
     # won(입력, 원) → expected(정답, 구간 라벨) 변환 매핑 검증 — expected는 비교 대상일 뿐 _req()에 안 넣음
     @pytest.mark.parametrize(
         "won, expected",

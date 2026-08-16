@@ -10,6 +10,7 @@ ad_goal/priority_factors 5개로, CampaignInput '필수 5개' 계약과 대응�
 
 from typing import Optional, Required, TypedDict, cast, get_args
 
+from adapters.outbound.agent.recommendation.logic.scoring import normalize_budget_label
 from adapters.outbound.agent.recommendation.logic.schema import (
     AdGoal,
     BudgetRange,
@@ -89,14 +90,18 @@ def _won_to_budget_bucket(won: Optional[int]) -> str:
 
 
 def _resolve_budget(req: RecommendationRequest) -> str:
-    """예산 구간 결정 — 유효한 라벨(budget)이 오면 그대로 사용(무손실),
-    없으면 budget_max(원)를 구간으로 변환(경계값 손실 가능).
+    """예산 구간 결정 — 라벨(budget)이 기본 경로, budget_max(원)는 폴백.
 
-    supervisor UI가 라벨 문자열을 그대로 넘기면 int→구간 라운드트립 손실이 사라진다.
-    현재는 budget_max(int)가 기본 경로라 int 폴백을 유지한다.
+    라벨은 **정규화한 뒤** 대조한다. supervisor LLM이 라벨을 구조화 필드가 아니라 평문에서
+    재타이핑해 넘기기 때문에 물결 변형·앞뒤 공백 같은 표기 흔들림이 실제로 들어온다.
+    그대로 거부하면 '아직 정해지지 않음'(상한 없음)으로 떨어져 **예산 조건이 통째로
+    사라진다** — 크래시가 없어 더 안 보인다. `relax_budget`도 같은 정규화를 쓴다.
+
+    int 폴백은 라벨이 아예 없거나 정규화로도 못 살릴 때만 탄다(경계값 손실 가능:
+    '10만원 미만'의 상한 100,000이 되돌릴 때 '10만~50만원'으로 한 칸 밀린다).
     """
-    label = req.get("budget")
-    if label is not None and label in _VALID_BUDGETS:
+    label = normalize_budget_label(req.get("budget"))
+    if label in _VALID_BUDGETS:
         return label
     return _won_to_budget_bucket(req.get("budget_max"))
 

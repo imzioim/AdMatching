@@ -8,6 +8,7 @@
 - 가중치/임계값은 12주차 초기 가설값 그대로.
 """
 
+import re
 import statistics
 import unicodedata
 from collections.abc import Sequence
@@ -73,6 +74,21 @@ _STORY_COEF = 0.55  # 스토리 단가 = 피드 × 0.55 (가설값)
 # 예산 선택값 → 최대 예산 금액(원) 조회. 미지정/무제한이면 None.
 def budget_max_won(budget: str) -> Optional[int]:
     return _BUDGET_MAX_WON.get(budget)
+
+
+# 라벨 표기 흔들림 흡수 — supervisor LLM은 예산 라벨을 구조화 필드가 아니라 평문에서
+# **재타이핑**해 넘긴다. 물결 변형(전각·유니코드)·하이픈·앞뒤 공백 하나로 라벨이 무효가 되면
+# 예산 조건이 통째로 사라진다('아직 정해지지 않음' = 상한 없음). 그래서 라벨을 받는 쪽은
+# 전부 이 함수를 거쳐야 한다 — 한쪽만 관대하면 같은 입력을 한쪽은 살리고 한쪽은 버린다.
+_TILDE_LOOKALIKES = ("∼", "〜", "－", "-", "–", "—")
+
+
+def normalize_budget_label(raw: Optional[str]) -> str:
+    """예산 라벨의 표기 변형(전각 문자·물결 변형·공백)을 BudgetRange 표기로 정규화한다."""
+    text = unicodedata.normalize("NFKC", str(raw or "")).strip()  # 전각 숫자·전각 물결(～) 흡수
+    for char in _TILDE_LOOKALIKES:
+        text = text.replace(char, "~")
+    return re.sub(r"\s*~\s*", "~", text)  # '10만 ~ 50만원' → '10만~50만원'
 
 
 # 복수 콘텐츠 형식 중 '가장 비싼' 형식 하나를 골라 단가 계산 기준으로 삼는다.

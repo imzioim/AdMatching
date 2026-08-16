@@ -16,7 +16,10 @@ from langchain_core.tools import tool
 
 from adapters.outbound.agent.supervisor.parse_tools import VALID_CATEGORIES, VALID_PLATFORMS
 from adapters.outbound.agent.recommendation.logic.schema import BudgetRange
-from adapters.outbound.agent.recommendation.logic.scoring import budget_max_won
+from adapters.outbound.agent.recommendation.logic.scoring import (
+    budget_max_won,
+    normalize_budget_label,
+)
 
 # 예산 완화 사다리 — 추천이 실제로 쓰는 값이 구간 라벨이므로 라벨 단위로 한 칸씩 올린다.
 # (int budget_max를 2배 하는 방식은 무의미했다: map_input이 라벨을 우선하므로 라벨이 그대로면
@@ -37,17 +40,9 @@ assert all(a < b for a, b in zip(_LADDER_CAPS[:-2], _LADDER_CAPS[1:-1])), (
     "BudgetRange 선언 순서가 예산 오름차순이 아닙니다(완화 방향이 뒤집힙니다)."
 )
 
-# 라벨 표기 흔들림 흡수용 — LLM은 예산 라벨을 구조화 필드가 아니라 평문에서 **재타이핑**해 넘긴다.
-# 물결(전각/유니코드 변형)·하이픈·앞뒤 공백 하나로 완화가 통째로 막히면 안 된다.
-_TILDE_LOOKALIKES = ("∼", "〜", "－", "-", "–", "—")
-
-
-def _normalize_budget_label(raw: Optional[str]) -> str:
-    """예산 라벨의 표기 변형(전각 문자·물결 변형·공백)을 BudgetRange 표기로 정규화한다."""
-    s = unicodedata.normalize("NFKC", str(raw or "")).strip()  # 전각 숫자·전각 물결(～) 흡수
-    for ch in _TILDE_LOOKALIKES:
-        s = s.replace(ch, "~")
-    return re.sub(r"\s*~\s*", "~", s)  # '10만 ~ 50만원' → '10만~50만원'
+# 라벨 정규화는 recommendation 쪽 공용 함수를 그대로 쓴다 — 여기와 map_input이 서로 다른
+# 기준을 쓰면 같은 입력을 한쪽은 살리고 한쪽은 버린다(실제로 그런 비대칭이 있었다).
+_normalize_budget_label = normalize_budget_label
 
 
 def _bucket_from_won(won: Optional[int]) -> Optional[str]:
