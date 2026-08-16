@@ -304,14 +304,18 @@ class AgentService:
         return steps
 
     def _format_input(self, agent_input: AgentInput) -> str:
-        """에이전트 입력 포맷팅 — supervisor가 **읽고 판단할** 내용만 담는다.
+        """에이전트 입력 포맷팅 — supervisor LLM이 **읽어야** 하는 값을 담는다.
 
-        폼 선택값(예산·우선 고려 요소·제외 유형·게시 조건)은 여기 넣지 않는다. 평문에 적으면
-        LLM이 그걸 tool 인자로 **옮겨 적어야** 하고, 그 과정에서 표기가 흔들려 조용히
-        뭉개진다(campaign_context 참고). 대신 요청별 context로 tool에 직접 전달한다.
+        두 종류가 들어간다.
+        - 자유 텍스트(컨셉·아이템·광고주): 1단계 입력 분류(공격·서비스 범위 외 판별)를
+          하려면 사람이 쓴 문장을 실제로 봐야 한다.
+        - 폼 선택값 일부(광고 목표·우선 고려 요소·제외 유형·예산): 복구 전략을 고르는
+          판단 재료다 — 어떤 제외 유형을 덜어낼지 정하려면 목록을 봐야 한다.
 
-        여기 남는 건 1단계 입력 분류(공격/서비스 범위 외 판별)와 카테고리·톤 추출에
-        필요한 자유 텍스트다 — 이건 LLM이 실제로 **읽어야** 하는 값이다.
+        폼 선택값의 **정본은 요청별 context**이고(campaign_context 참고) 여기 적힌 건
+        사본이다. 그래서 LLM이 이걸 보고 tool 인자로 옮겨 적으면 안 된다 — LLM을 지난
+        값은 복사가 아니라 재생성이라 표기가 흔들리고(예산 라벨의 물결 한 글자), 그
+        조건이 조용히 사라진다. 마지막 줄의 "옮겨 적지 마세요"가 그 방지선이다.
         """
         priority_str = ", ".join(agent_input.priority_factors) if agent_input.priority_factors else "없음"
         exclude_str = ", ".join(agent_input.exclude_types) if agent_input.exclude_types else "없음"
