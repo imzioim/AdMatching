@@ -277,6 +277,14 @@ def build_recommendation_tools(
         # 유형은 골랐는데 판정할 이름이 없으면 필터가 아무 일도 하지 않는다. 조용히 넘기면
         # 광고주는 걸러졌다고 믿으므로, 사유를 요약에 남겨 상위 에이전트가 보고하게 한다.
         # '목록이 아예 없음'과 '입력은 했는데 너무 짧음'은 광고주가 할 일이 달라 문구를 나눈다.
+        # 경계(map_input)가 알아듣지 못해 버린 제외 유형 — 광고주는 제외했다고 믿는데
+        # 필터가 안 걸린 상태다. 조용히 넘기지 않고 무엇이 무시됐는지 그대로 보고한다.
+        unknown_excludes = brief.get("unrecognized_exclude_types") or []
+        if unknown_excludes:
+            summary += (
+                f" ※ 알 수 없는 제외 유형 {len(unknown_excludes)}개는 적용하지 못했습니다: "
+                f"{', '.join(repr(t) for t in unknown_excludes)}."
+            )
         if want_competitor:
             dropped = len([b for b in competitor_brands if str(b or "").strip()]) - len(usable_competitors)
             if not usable_competitors:

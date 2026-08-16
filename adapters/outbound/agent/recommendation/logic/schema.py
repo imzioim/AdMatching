@@ -113,6 +113,10 @@ class CampaignInput(TypedDict):
     post_duration: Optional[PostDuration]
     brand_tone: Optional[str]  # '기타 직접 입력'이 있으므로 str 유지
     exclude_types: Optional[list[ExcludeType]]  # 최대 3개
+    # map_input이 걸러낸, ExcludeType에 없는 값들. 경계에서 조용히 버리면 광고주는 제외했다고
+    # 믿는데 필터가 안 걸린다 — check_hard_exclusions가 이걸 읽어 요약에 남긴다.
+    # (정상 경로에선 항상 비어 있다. supervisor가 재시도하며 라벨을 타이핑할 때만 채워진다.)
+    unrecognized_exclude_types: Optional[list[str]]
 
 
 # ============================================================

@@ -14,6 +14,7 @@ from adapters.outbound.agent.recommendation.logic.scoring import normalize_budge
 from adapters.outbound.agent.recommendation.logic.schema import (
     AdGoal,
     BudgetRange,
+    ExcludeType,
     CampaignInput,
     ContentFormat,
     PostDuration,
@@ -23,6 +24,8 @@ from adapters.outbound.agent.recommendation.logic.schema import (
 _VALID_BUDGETS = frozenset(get_args(BudgetRange))
 # ad_goal이 유효한 AdGoal인지 런타임 검증용.
 _VALID_AD_GOALS = frozenset(get_args(AdGoal))
+# exclude_types 각 항목이 유효한 ExcludeType인지 런타임 검증용.
+_VALID_EXCLUDE_TYPES = frozenset(get_args(ExcludeType))
 
 
 class RecommendationRequest(TypedDict, total=False):
@@ -106,6 +109,24 @@ def _resolve_budget(req: RecommendationRequest) -> str:
     return _won_to_budget_bucket(req.get("budget_max"))
 
 
+def _split_exclude_types(raw: Optional[list[str]]) -> tuple[list[str], list[str]]:
+    """제외 유형을 (아는 것, 모르는 것)으로 가른다.
+
+    모르는 값은 `dimension_tools`의 멤버십 검사(`in exclude`)에서 **조용히 안 걸린다** —
+    광고주는 제외했다고 믿는데 그 유형이 그대로 추천된다. 그래서 여기서 갈라내고,
+    버린 목록도 함께 돌려줘 하드필터 단계가 요약에 남길 수 있게 한다.
+    (조용히 버리면 그것대로 안 보이므로, 버리는 것과 알리는 것을 한 쌍으로 둔다.)
+
+    정상 경로에선 UI 선택값이 context로 그대로 오므로 항상 비어 있다. supervisor가
+    재시도하며 exclude_types를 직접 타이핑할 때만 채워질 수 있다.
+    """
+    if not raw:
+        return [], []
+    known = [t for t in raw if t in _VALID_EXCLUDE_TYPES]
+    unknown = [t for t in raw if t not in _VALID_EXCLUDE_TYPES]
+    return known, unknown
+
+
 def _resolve_ad_goal(goal: str) -> str:
     """ad_goal을 유효한 AdGoal로 정규화 — 미매칭 시 '잘 모르겠어요'(균형)로 방어.
 
@@ -158,6 +179,7 @@ def map_input(req: RecommendationRequest) -> CampaignInput:
     """
     # 경계(anti-corruption)에서 신뢰된 supervisor 문자열을 CampaignInput 타입으로 확정한다.
     # (budget/ad_goal/priority_factors/exclude_types는 느슨한 str → 엄격한 Literal 변환)
+    known_excludes, unknown_excludes = _split_exclude_types(req.get("exclude_types"))
     return cast(CampaignInput, {
         "ad_concept": req["ad_concept"],
         "product": _build_product_text(req),
@@ -168,6 +190,7 @@ def map_input(req: RecommendationRequest) -> CampaignInput:
         "content_format": _normalize_content_format(req.get("content_format")),
         "post_duration": req.get("post_duration") or None,  # 스토리 전용 "" → None
         "brand_tone": req.get("content_tone"),  # supervisor content_tone → 내부 brand_tone
-        "exclude_types": req.get("exclude_types"),
+        "exclude_types": known_excludes or None,
+        "unrecognized_exclude_types": unknown_excludes or None,
         "competitor_brands": req.get("competitor_brands"),
     })

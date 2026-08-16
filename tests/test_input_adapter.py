@@ -77,6 +77,21 @@ class TestBudget:
         assert map_input(_req(budget=garbage, budget_max=None))["budget"] == "아직 정해지지 않음"
         assert map_input(_req(budget=garbage, budget_max=300_000))["budget"] == "10만~50만원"
 
+    def test_알_수_없는_제외_유형은_갈라내고_버린_목록을_남긴다(self):
+        """`in exclude` 멤버십에서 조용히 안 걸리는 값을 경계에서 먼저 가려낸다.
+
+        조용히 버리기만 하면 그것대로 안 보이므로, 버린 목록도 함께 내보내
+        하드필터 단계가 *"알 수 없는 제외 유형 N개는 적용하지 못했습니다"* 를 남긴다.
+        """
+        out = map_input(_req(exclude_types=["광고 게시물 비율이 높은 계정", "논란 있는 계정"]))
+        assert out["exclude_types"] == ["광고 게시물 비율이 높은 계정"]
+        assert out["unrecognized_exclude_types"] == ["논란 있는 계정"]
+
+    def test_전부_유효하면_버린_목록은_비어_있다(self):
+        """정상 경로(UI 선택값이 context로 그대로 옴)에선 항상 이 상태여야 한다."""
+        out = map_input(_req(exclude_types=["팔로워 수 대비 참여율이 낮은 계정"]))
+        assert out["unrecognized_exclude_types"] is None
+
     def test_map_input과_relax_budget이_같은_정규화를_쓴다(self):
         """서로 다른 기준을 쓰면 완화는 되는데 적용은 안 되는(또는 그 반대) 상태가 된다."""
         from adapters.outbound.agent.recommendation.logic import scoring
@@ -249,4 +264,8 @@ def test_추천_미사용_필드는_결과로_새지_않는다():
         "brand_tone",
         "exclude_types",
         "competitor_brands",
+        # supervisor 입력을 흘려보낸 게 아니라 **경계가 만들어낸** 값이다 —
+        # map_input이 알아듣지 못해 버린 제외 유형. 조용히 버리면 광고주는 제외했다고
+        # 믿는데 필터가 안 걸리므로, 하드필터 단계가 요약에 남길 수 있게 함께 내보낸다.
+        "unrecognized_exclude_types",
     }
