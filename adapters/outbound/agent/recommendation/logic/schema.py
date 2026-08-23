@@ -174,7 +174,11 @@ class WarningFlag(TypedDict):
 
 # 경쟁사 협업 탐지 결과 (협업 이력의 일부)
 class CompetitorInfo(TypedDict):
-    competitor_detected: bool
+    # True=경쟁사 확인 / False=확인했고 없음 / None=**확인 안 함**.
+    # 판정은 광고주가 '경쟁사 제외'를 골랐을 때만 돌아서, 안 골랐으면 물어본 적조차 없다.
+    # 그걸 False로 적으면 '깨끗함을 확인했다'는 없는 근거가 리포트로 나간다.
+    # (ad_fatigue_index가 '측정 불가'를 None으로 두는 것과 같은 이유.)
+    competitor_detected: Optional[bool]
     competitor_brand: Optional[str]
     confidence_score: Optional[float]
     detection_basis: Optional[str]
