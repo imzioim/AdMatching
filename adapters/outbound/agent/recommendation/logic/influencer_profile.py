@@ -94,14 +94,25 @@ def ratio_to_percent(ratio: float) -> float:
 
 
 def check_engagement_rate_unit(profiles: Sequence[InfluencerProfile]) -> Optional[str]:
-    """참여율이 퍼센트 단위인지 배치로 점검 — 문제가 의심되면 설명 문자열, 정상이면 None.
+    """참여율이 퍼센트 단위인지 배치로 점검 — 의심되면 설명 문자열, 아니면 None.
+
+    검증이 아니라 **신고**다. 근거가 있을 때만 알리고, 근거가 부족하면 아무 말도 안 한다.
+    상태는 셋(정상·의심·판정 불가)인데 반환값은 둘이라 **판정 불가를 None 쪽에 붙였다.**
+    표본이 적을 때 경고하면 멀쩡한 데이터에 "어댑터를 고치라"는 지시가 나가는데, 이 문자열을
+    읽는 게 LLM이라 그대로 믿는다. 대신 후보가 적은 실행에서는 진짜 오류를 놓친다.
 
     개별 값만으로는 0.0376(비율 오입력)과 0.0376%(정말 낮은 계정)를 구분할 수 없다.
     그래서 값 하나씩 추측하지 않고, **표본 전원이 1% 미만**일 때만 단위 오류로 본다.
     실제 인스타그램 데이터에서 5명 이상이 전부 1% 미만인 경우는 사실상 없다.
     """
+    # 0.0(미수집)은 표본에서 뺀다 — 항상 1% 미만이라 두면 오경보 쪽으로 끌린다.
     rates = [p.engagement_rate for p in profiles if p.engagement_rate > 0]
-    if len(rates) < _UNIT_CHECK_MIN_SAMPLE or max(rates) >= 1.0:
+
+    if len(rates) < _UNIT_CHECK_MIN_SAMPLE:
+        # 판정 불가 — 표본이 적으면 정상 데이터도 우연히 '전원 1% 미만'이 된다.
+        return None
+    if max(rates) >= 1.0:
+        # 정상 — 1% 이상인 계정이 있으니 '전원 1% 미만'이 성립하지 않는다.
         return None
     return (
         f"참여율 단위 오류로 보입니다: 후보 {len(rates)}명 전원의 engagement_rate가 1 미만입니다"
