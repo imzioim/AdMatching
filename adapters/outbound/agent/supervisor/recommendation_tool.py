@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     )
 
 
-def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
+def create_call_recommendation_tool(repo: RecommendationRepositoryPort):
     """repo를 바인딩한 실제 `call_recommendation_agent` 툴을 생성한다.
 
     `mock.recommendation_mock.call_recommendation_agent`과 시그니처가 동일하며
@@ -39,9 +39,13 @@ def create_call_recommendation_tool(repo: "RecommendationRepositoryPort"):
 
     @tool
     def call_recommendation_agent(
+        # LLM이 채우는 인자가 아니다 — LangGraph가 실행 시 주입하고, LLM에게 노출되는
+        # tool_call_schema에서는 빠진다(args_schema에는 남는다). 광고주가 폼에 넣은 값이
+        # 이 통로로 LLM을 거치지 않고 들어온다(campaign_context 참고).
+        # 아래 인자들과 성격이 달라 맨 앞에 둔다 — 위치는 동작에 영향이 없다.
+        runtime: ToolRuntime[CampaignContext],
         target_categories: list[str],
         preferred_platforms: list[str],
-        runtime: ToolRuntime[CampaignContext],
         target_audience: str = "",
         ad_themes: Optional[list[str]] = None,
         content_tone: str = "",
