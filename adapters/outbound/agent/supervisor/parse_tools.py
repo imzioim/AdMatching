@@ -123,18 +123,20 @@ def create_parse_ad_request_tool(llm: Any):
         categories = [c for c in result.target_categories if c in VALID_CATEGORIES]
         platforms = [p for p in result.preferred_platforms if p in VALID_PLATFORMS]
 
-        # 광고주 입력값도 함께 돌려준다 — LLM이 이 값을 **다시 타이핑할 필요는 없지만**,
-        # 결과를 보고 상황을 판단해야 하는 경우가 있다(예: hard_excluded 多일 때 어떤
-        # exclude_types를 뺄지 고르려면 목록을 봐야 한다).
+        # 반환에는 성격이 다른 두 종류가 섞인다(아래 ①②). 섞어 두는 이유는 ②가 LLM의
+        # **판단 재료**라서다 — 예를 들어 hard_excluded가 많을 때 exclude_types에서 뭘 뺄지
+        # 고르려면 목록을 눈으로 봐야 한다. 보여주되 나르게 하지는 않는다.
         return json.dumps(
             {
-                # LLM이 추출한 값 — 다음 단계에 그대로 넘긴다
+                # ① LLM이 방금 만들어낸 값 — 여기 말고는 없으므로 다음 도구에 **넘겨야** 한다
                 "target_categories": categories,
                 "preferred_platforms": platforms,
                 "target_audience": result.target_audience,
                 "ad_themes": result.ad_themes,
                 "content_tone": result.content_tone,
-                # 광고주 입력값 (참고용 — 추천 도구가 직접 읽으므로 넘기지 않아도 된다)
+                # ② 광고주가 폼에 넣은 값 — **보라고 주는 것이지 옮겨 적으라고 주는 게 아니다.**
+                # call_recommendation_agent가 같은 context를 직접 읽으므로 인자로 넘길 이유가
+                # 없고, 넘기면 값이 LLM을 한 번 더 지나며 표기가 흔들린다(campaign_context 참고).
                 "budget": campaign.budget,
                 "priority_factors": list(campaign.priority_factors),
                 "ad_goal": campaign.ad_goal,
