@@ -266,9 +266,16 @@ def detect_competitor(profile: InfluencerProfile, competitor_brands: Sequence[st
     if not targets:
         return False
     for collab in profile.collaborated_brands:
+        # 협업 이력도 정규화한다 — targets는 이미 정규화돼 있어 한쪽만 하면 같은 브랜드도
+        # 안 걸린다('pureskin' vs 'Pure Skin').
         c = _normalize_brand(collab)
+        # 빈 문자열은 **모든 문자열의 부분**이라('' in '아무거나' == True) 걸러내지 않으면
+        # targets 전부와 매칭돼 무조건 True가 된다. 공백뿐인 이력이 여기로 온다.
         if not c:
             continue
+        # t = 광고주가 지정한 경쟁사, c = 인플루언서가 협업한 브랜드 (둘 다 정규화됨).
+        # 양방향으로 보는 이유: 어느 쪽이 더 긴 표기일지 모른다 — 지정 '그린코스메틱' ⊂ 이력
+        # '그린코스메틱 코리아'(t in c)일 수도, 이력 '그린' ⊂ 지정 '그린코스메틱'(c in t)일 수도.
         if any(t in c or c in t for t in targets):
             return True
     return False
