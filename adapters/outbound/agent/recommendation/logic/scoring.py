@@ -276,6 +276,10 @@ def detect_competitor(profile: InfluencerProfile, competitor_brands: Sequence[st
         # t = 광고주가 지정한 경쟁사, c = 인플루언서가 협업한 브랜드 (둘 다 정규화됨).
         # 양방향으로 보는 이유: 어느 쪽이 더 긴 표기일지 모른다 — 지정 '그린코스메틱' ⊂ 이력
         # '그린코스메틱 코리아'(t in c)일 수도, 이력 '그린' ⊂ 지정 '그린코스메틱'(c in t)일 수도.
+        # ⚠️ 길이 하한(_MIN_BRAND_NAME_LEN)은 targets에만 걸려 있고 c에는 없다. 이력에 1글자
+        # 브랜드명이 있으면 c in t 방향으로 아무 경쟁사에나 걸려 무관한 후보가 제외된다.
+        # 지금 막지 않는 건 출처가 달라서다 — targets는 광고주 자유 입력(오타·부분 입력이 흔함)
+        # 이지만 c는 DB의 협업 이력이라 1글자가 드물다. Neo4j 실데이터 전환 시 재확인할 것.
         if any(t in c or c in t for t in targets):
             return True
     return False
