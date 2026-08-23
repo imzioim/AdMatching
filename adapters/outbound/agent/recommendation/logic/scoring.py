@@ -574,7 +574,11 @@ def build_collaboration_history(profile: InfluencerProfile, target_category: Opt
     return {
         "by_category": by_category,
         "similar_category_exists": similar,
-        # 경쟁사 탐지는 추후 LLM에서 (detect_competitor는 아직 내용이 비어 있음)
+        # 리포트용 competitor_info는 아직 고정값이다 — 이 함수가 competitor_brands를 받지 않아
+        # detect_competitor(구현 완료)를 호출할 수 없다. 판정은 check_hard_exclusions가 따로
+        # 하고 걸린 후보는 리포트 전에 빠지므로 값이 틀리진 않지만, **'확인해서 없음'과
+        # '확인 안 함'이 똑같이 False로 나온다** — 광고주가 경쟁사 제외를 안 골랐으면
+        # (그때는 UI가 브랜드 입력을 잠근다) 판정 자체가 돌지 않은 것이다.
         "competitor_info": {
             "competitor_detected": False, "competitor_brand": None,
             "confidence_score": None, "detection_basis": None,

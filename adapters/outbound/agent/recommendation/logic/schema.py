@@ -36,8 +36,10 @@ PriorityFactor = Literal[
 #   2) 선택이 반영되는 것:
 #      광고 게시물 비율 높음 — 고르면 scoring.has_high_ad_ratio(기준 40%) 이상을 하드 제외.
 #                            안 고르면 종전대로 ad_ratio_high 경고 감점(0.05)만.
-#      최근 경쟁사 광고 이력 — 선택은 전달되지만 판정 함수 scoring.detect_competitor의 내용이
-#                            아직 비어 있어(무조건 False 반환) 실제로 제외되는 후보는 없다.
+#      최근 경쟁사 광고 이력 — 고르면 scoring.detect_competitor가 협업 이력을 광고주가 지정한
+#                            competitor_brands와 대조해 하드 제외(정규화 후 부분 포함까지 인정).
+#                            단 판정에 쓸 이름이 없으면(목록이 비었거나 전부 1글자) 아무도 안
+#                            걸리며, 그 사실은 check_hard_exclusions가 안내 메시지로 알린다.
 #      팔로워 대비 참여율 낮음 — 고르면 scoring.has_low_engagement(구간별 하한: 나노 1.0 /
 #                            마이크로 0.5 / 매크로 0.4 / 메가 0.45%) 미만을 하드 제외.
 #                            안 고르면 종전대로 eng_rate가 base_score에 반영돼 순위만 밀린다.
