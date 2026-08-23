@@ -240,7 +240,16 @@ def build_recommendation_tools(
         check_ad_ratio = "광고 게시물 비율이 높은 계정" in exclude
         check_low_er = "팔로워 수 대비 참여율이 낮은 계정" in exclude
 
-        # 3) 후보별 결격 사유 판정 (우선순위: 콘텐츠 플래그 → 평판 danger → 경쟁사 이력)
+        # 3) 후보별 결격 사유 판정
+        # elif 체인이라 **사유는 하나만** 남는다. 순서가 바꾸는 건 '누가 제외되느냐'가 아니라
+        # (어느 조건에 걸리든 제외된다) '어떤 사유로 보고되느냐'다.
+        #
+        # 항상 적용되는 둘(콘텐츠 플래그·평판 danger)을 앞에 두는 이유: supervisor는
+        # hard_excluded가 많으면 exclude_types를 1~2개 덜어내고 재호출한다(supervisor_prompts).
+        # 순서가 반대라면 '선정적 콘텐츠 + 광고비율'에 둘 다 걸린 후보가 ad_ratio_high로 보고되고,
+        # supervisor가 그 유형을 빼고 재시도해도 content_flag로 또 제외된다 — 헛수고다.
+        # 지금 순서면 보고되는 사유가 항상 **완화해도 안 풀리는 쪽**이 된다.
+        # (그룹 안의 순서 ①↔② / ③↔④↔⑤에는 근거가 없고 실질 영향도 없다.)
         excluded: list = []
         for c in pool:
             p = profiles.get(c["influencer_id"])
