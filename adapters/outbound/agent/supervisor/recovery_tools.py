@@ -31,11 +31,21 @@ _BUDGET_LADDER: tuple[str, ...] = tuple(
 
 # 사다리는 BudgetRange의 '선언 순서 = 예산 오름차순'이라는 암묵 규약에 의존한다. 규약이 깨진 채
 # 배포되면 완화가 아니라 예산 필터 해제로 폭주하므로(상한 None = 무제한), import 시점에 못 박는다.
+# 사다리 각 칸의 상한 금액. 예: [100_000, 500_000, ... , 10_000_000, None]
 _LADDER_CAPS = [budget_max_won(b) for b in _BUDGET_LADDER]
+
+# ① 금액표에 빠진 구간이 없나.
+#    budget_max_won은 dict.get이라 **모르는 키에 None을 돌려준다.** BudgetRange에 구간을
+#    추가하고 scoring._BUDGET_MAX_WON에 넣는 걸 잊으면 그 칸이 '상한 없음'으로 조용히 둔갑한다.
+#    마지막('1000만원 이상')만 None이 정상이고, 나머지는 전부 금액이 있어야 한다.
 assert _LADDER_CAPS[-1] is None and all(c is not None for c in _LADDER_CAPS[:-1]), (
     "BudgetRange와 scoring._BUDGET_MAX_WON의 키가 어긋났습니다. "
     "예산 구간을 추가·변경했다면 금액표도 함께 갱신하세요."
 )
+
+# ② 금액이 오름차순인가.
+#    zip이 리스트를 한 칸 밀어 겹쳐 **인접 쌍**을 만든다: (100_000, 500_000), (500_000, 1_000_000)…
+#    양끝을 자르는([:-2] / [1:-1]) 이유는 마지막 칸이 None이라서다 — int < None은 TypeError다.
 assert all(a < b for a, b in zip(_LADDER_CAPS[:-2], _LADDER_CAPS[1:-1])), (
     "BudgetRange 선언 순서가 예산 오름차순이 아닙니다(완화 방향이 뒤집힙니다)."
 )
