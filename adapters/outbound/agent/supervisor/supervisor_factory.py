@@ -81,7 +81,17 @@ class SupervisorFactory:
             tools=tools,
             system_prompt=SUPERVISOR_SYSTEM_PROMPT,
             middleware=[ProgressEmitterMiddleware("supervisor")],
-            # UI 입력을 요청별 context로 받는다 — LLM이 값을 재타이핑하지 않게(campaign_context 참고)
+            # UI 입력을 요청별 context로 받는다 — LLM이 값을 재타이핑하지 않게(campaign_context 참고).
+            #
+            # ⚠️ 이 선언을 빼도 값은 tool까지 도달한다(deepagents 0.6.12 실측). 그래도 두는 이유:
+            #   - 그건 현재 구현의 부수효과이지 보장된 계약이 아니다 — 업그레이드로 깨질 수 있다
+            #   - 이 선언이 있어야 dict로 넘긴 context가 CampaignContext로 **변환**된다
+            #     (없으면 dict가 그대로 와서 tool의 `campaign.budget`이 AttributeError가 될 자리)
+            #   - 팩토리 한 곳만 봐도 '이 그래프는 요청별 context를 쓴다'가 드러난다
+            #
+            # ⚠️ **검증 장치가 아니다.** 변환할 수 없는 값(문자열·정수 등)은 경고만 나고 그대로
+            # 통과한다. 실제 방어는 campaign_context.resolve()의 isinstance가 한다 — 그 가드를
+            # 이 선언으로 대체하려 들지 말 것. tests/test_context_delivery.py가 둘 다 고정한다.
             context_schema=CampaignContext,
         )
 
