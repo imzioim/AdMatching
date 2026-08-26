@@ -110,7 +110,10 @@ def create_call_recommendation_tool(repo: RecommendationRepositoryPort):
             "target_audience": target_audience,
             "ad_themes": ad_themes,
         }
-        result = run_recommendation(repo, **request)
+        # 바깥(supervisor) 그래프의 config를 함께 내려보낸다 — 안 넘기면 추천이 config를
+        # 새로 만들어 langfuse callbacks가 끊기고, **가장 오래 걸리는 구간이 trace에서
+        # 통째로 사라진다.** 물려받는 건 callbacks뿐이다(_child_config 참고).
+        result = run_recommendation(repo, parent_config=runtime.config, **request)
         return json.dumps(result, ensure_ascii=False, indent=2)
 
     return call_recommendation_agent
