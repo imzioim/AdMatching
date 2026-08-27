@@ -95,6 +95,8 @@ def build_brand_safety_subagent(
                 "judgment": brand_safety["judgment"],
                 "passed": brand_safety["passed"],
                 "immediate_removal": brand_safety["immediate_removal"],
+                "immediate_removal_reason": brand_safety["immediate_removal_reason"],
+                "summary": brand_safety["summary"],  # 리포트가 '왜 이 판정인지'를 쓸 한 줄
                 "reputation_risk": reputation_risk,
                 "legal_risk": legal_risk,
             }

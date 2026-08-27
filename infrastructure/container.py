@@ -208,6 +208,7 @@ class Container:
 
         return AgentService(
             influencer_repo=self.influencer_repository(),
+            recommendation_repo=self.recommendation_repository(),
             provider=provider,
             api_key=api_key,
             model=self.settings.llm_model,

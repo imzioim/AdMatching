@@ -8,13 +8,27 @@ ad_goal/priority_factors 5개로, CampaignInput '필수 5개' 계약과 대응�
 체커가 잡는다).
 """
 
-from typing import Optional, Required, TypedDict, cast
+from typing import Optional, Required, TypedDict, cast, get_args
 
+from adapters.outbound.agent.recommendation.logic.scoring import normalize_budget_label
 from adapters.outbound.agent.recommendation.logic.schema import (
+    AdGoal,
+    BudgetRange,
+    ExcludeType,
     CampaignInput,
     ContentFormat,
     PostDuration,
 )
+
+# budget 라벨(문자열)이 유효한 BudgetRange인지 런타임 검증용.
+_VALID_BUDGETS = frozenset(get_args(BudgetRange))
+# ad_goal이 유효한 AdGoal인지 런타임 검증용.
+_VALID_AD_GOALS = frozenset(get_args(AdGoal))
+# exclude_types 각 항목이 유효한 ExcludeType인지 런타임 검증용.
+_VALID_EXCLUDE_TYPES = frozenset(get_args(ExcludeType))
+# 알아볼 수 없는 예산 라벨이 떨어지는 자리. 상한이 없어 예산 필터가 사실상 풀리는 값이라
+# 여기로 떨어뜨리는 건 '판정 불가'를 뜻하지 '무제한 예산'을 뜻하지 않는다.
+_BUDGET_UNDECIDED = "아직 정해지지 않음"
 
 
 class RecommendationRequest(TypedDict, total=False):
@@ -32,11 +46,13 @@ class RecommendationRequest(TypedDict, total=False):
     # supervisor가 파싱한 값 (있으면 활용)
     target_categories: list[str]
     preferred_platforms: list[str]
-    budget_max: Optional[int]  # 원(KRW) — 없으면 '아직 정해지지 않음'
+    budget: Optional[BudgetRange]  # 예산 구간 라벨 — 추천이 쓰는 유일한 예산 값
     min_followers: Optional[int]
     max_followers: Optional[int]
     # 추천 sub-agent 요청 항목 (협의 중 — 없으면 무시)
     exclude_types: Optional[list[str]]
+    # 광고주가 직접 지정한 경쟁사 브랜드명. 없으면 경쟁사 하드 필터는 적용되지 않는다.
+    competitor_brands: Optional[list[str]]
     # 세부 조건 (선택) — CampaignInput 세부조건과 대응.
     # content_format은 supervisor UI 표시 라벨(한글)이라 map_input에서 코드로 정규화한다.
     content_format: Optional[list[str]]
@@ -59,23 +75,42 @@ _CATEGORY_HINT = {
 }
 
 
-def _won_to_budget_bucket(won: Optional[int]) -> str:
-    """budget_max(원)를 CampaignInput.budget 구간 Literal로 변환 (상한 포함 기준)."""
-    if won is None:
-        return "아직 정해지지 않음"
-    if won < 100_000:
-        return "10만원 미만"
-    if won <= 500_000:
-        return "10만~50만원"
-    if won <= 1_000_000:
-        return "50만~100만원"
-    if won <= 3_000_000:
-        return "100만~300만원"
-    if won <= 5_000_000:
-        return "300만~500만원"
-    if won <= 10_000_000:
-        return "500만~1000만원"
-    return "1000만원 이상"
+def _resolve_budget(req: RecommendationRequest) -> str:
+    """예산 구간 결정 — 라벨을 정규화해 대조하고, 못 알아보면 '아직 정해지지 않음'.
+
+    표기가 조금 흔들려도(물결 변형·앞뒤 공백) 정규화로 살려 쓴다. 못 살리면 상한이 없는
+    '아직 정해지지 않음'이 되어 **예산 조건이 통째로 사라지므로**, 살릴 수 있는 건 살린다.
+    `relax_budget`도 같은 정규화를 쓴다 — 한쪽만 관대하면 같은 입력을 한쪽은 살리고
+    한쪽은 버린다.
+    """
+    label = normalize_budget_label(req.get("budget"))
+    return label if label in _VALID_BUDGETS else _BUDGET_UNDECIDED
+
+
+def _split_exclude_types(raw: Optional[list[str]]) -> tuple[list[str], list[str]]:
+    """제외 유형을 (아는 것, 모르는 것)으로 가른다.
+
+    제외 유형은 **이름이 정확히 일치해야** 걸러진다. 한 글자만 달라도 아무 일이 일어나지
+    않는데 크래시가 없으니, 광고주는 제외됐다고 믿고 그 유형이 그대로 추천된다.
+
+    그래서 모르는 값은 여기서 갈라내되 **버리기만 하지 않고 함께 돌려준다** — 하드필터
+    단계가 "이건 적용하지 못했습니다"를 남길 수 있도록. 조용히 버리면 그것대로 안 보인다.
+    """
+    if not raw:
+        return [], []
+    known = [t for t in raw if t in _VALID_EXCLUDE_TYPES]
+    unknown = [t for t in raw if t not in _VALID_EXCLUDE_TYPES]
+    return known, unknown
+
+
+def _resolve_ad_goal(goal: str) -> str:
+    """ad_goal을 유효한 AdGoal로 정규화 — 미매칭 시 '잘 모르겠어요'(균형)로 방어.
+
+    UI에서 '기타(직접 입력)'를 제거해 정상 경로에선 항상 유효하지만, supervisor가
+    예상 밖 값을 보내도 조용한 오작동 대신 균형 처리로 떨어지게 한다. (scoring의
+    _ad_goal_score도 미매칭을 균형 평균으로 처리하므로 동작은 동일, 타입만 정직해짐)
+    """
+    return goal if goal in _VALID_AD_GOALS else "잘 모르겠어요"
 
 
 def _build_product_text(req: RecommendationRequest) -> str:
@@ -112,23 +147,33 @@ def _normalize_content_format(labels: Optional[list[str]]) -> Optional[list[Cont
 def map_input(req: RecommendationRequest) -> CampaignInput:
     """supervisor RecommendationRequest → 파이프라인 CampaignInput.
 
-    ad_goal·priority_factors는 필수 입력이라 그대로 전달한다(기본값 fallback 없음).
-    budget_max는 없으면 '아직 정해지지 않음', exclude_types는 없으면 무시(None).
-    content_format은 supervisor UI 라벨(한글)을 내부 코드(feed/reels/story/live)로 정규화한다.
-    post_duration은 스토리 전용 "" 빈값을 None으로 흡수한다. content_tone은 brand_tone으로 매핑.
-    min/max_followers·preferred_platforms는 현재 파이프라인 미사용(향후 필터 단계로 확장 여지).
+    필드별 처리:
+      - `budget`      라벨을 정규화해 쓴다. 못 알아보면 '아직 정해지지 않음'.
+      - `ad_goal`     `AdGoal`에 없으면 '잘 모르겠어요'(균형)로 떨어뜨린다.
+      - `exclude_types`  `ExcludeType`에 있는 것만 남기고, 나머지는
+                      `unrecognized_exclude_types`로 갈라 내보낸다(무시된 사실을 알리기 위해).
+      - `content_format` supervisor UI 라벨(한글)을 내부 코드(feed/reels/story/live)로 정규화.
+      - `post_duration`  스토리 전용 "" 빈값을 None으로 흡수.
+      - `content_tone`   이름만 바꿔 `brand_tone`으로 매핑.
+      - `priority_factors`  그대로 전달(모르는 라벨은 소비 지점이 알아서 무시한다).
+
+    `min/max_followers`·`preferred_platforms`·`target_audience`·`ad_themes`는 현재 파이프라인
+    미사용이라 결과에 넣지 않는다(supervisor는 계약 유지를 위해 보내지만 여기서 끊는다).
     """
     # 경계(anti-corruption)에서 신뢰된 supervisor 문자열을 CampaignInput 타입으로 확정한다.
     # (budget/ad_goal/priority_factors/exclude_types는 느슨한 str → 엄격한 Literal 변환)
+    known_excludes, unknown_excludes = _split_exclude_types(req.get("exclude_types"))
     return cast(CampaignInput, {
         "ad_concept": req["ad_concept"],
         "product": _build_product_text(req),
         "brand": req["advertiser"],
-        "budget": _won_to_budget_bucket(req.get("budget_max")),
-        "ad_goal": req["ad_goal"],
+        "budget": _resolve_budget(req),
+        "ad_goal": _resolve_ad_goal(req["ad_goal"]),
         "priority_factors": list(req["priority_factors"]),
         "content_format": _normalize_content_format(req.get("content_format")),
         "post_duration": req.get("post_duration") or None,  # 스토리 전용 "" → None
         "brand_tone": req.get("content_tone"),  # supervisor content_tone → 내부 brand_tone
-        "exclude_types": req.get("exclude_types"),
+        "exclude_types": known_excludes or None,
+        "unrecognized_exclude_types": unknown_excludes or None,
+        "competitor_brands": req.get("competitor_brands"),
     })

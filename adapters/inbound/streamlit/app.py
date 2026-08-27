@@ -88,7 +88,6 @@ def main():
         "이벤트 참여를 늘리고 싶어요",
         "브랜드 SNS 팔로워를 늘리고 싶어요",
         "잘 모르겠어요",
-        "기타 (직접 입력)",
     ]
 
     PRIORITY_FACTOR_OPTIONS = [
@@ -128,14 +127,20 @@ def main():
 
     EXCLUDE_TYPE_OPTIONS = [
         "광고 게시물 비율이 높은 계정",
-        "최근 논란 또는 부정 이슈가 확인된 계정",
-        "브랜드와 무관한 논쟁성 콘텐츠 비중이 높은 계정",
-        "자극적이거나 선정적인 콘텐츠가 많은 계정",
-        "브랜드 톤과 맞지 않는 유머/밈 중심 계정",
-        "댓글 반응이 부정적인 계정",
         "팔로워 수 대비 참여율이 낮은 계정",
-        "최근 게시 활동이 적은 계정",
         "최근 경쟁사 광고 이력이 있는 계정",
+        # ── 아래는 선택지에서 뺐다. 되살릴 땐 schema.ExcludeType의 같은 항목도 함께 풀 것 ──
+        # [A] 광고주 선택과 무관하게 '항상' 적용되는 안전·품질 기본값.
+        #     기능은 그대로 동작한다. 고를 수 있게 두면 "골라야만 적용되나?" 하는 오해를 부르고,
+        #     안 고른 광고주는 안 걸러진다고 착각하게 된다. 그래서 선택지에서 빼고 아래 help로 안내한다.
+        # "자극적이거나 선정적인 콘텐츠가 많은 계정",      # content_flag → 항상 제외
+        # "최근 논란 또는 부정 이슈가 확인된 계정",        # reputation_flag == "danger" → 항상 제외
+        # "최근 게시 활동이 적은 계정",                    # passes_activity(90일) → 항상 제외
+        # [B] 판정에 필요한 데이터(콘텐츠 분석·댓글 감성 분석)가 없어 현재로선 구현 불가.
+        #     남겨두면 광고주가 골라도 아무 일이 일어나지 않아 조용히 무시된다. 데이터가 생기면 되살릴 것.
+        # "브랜드와 무관한 논쟁성 콘텐츠 비중이 높은 계정",
+        # "브랜드 톤과 맞지 않는 유머/밈 중심 계정",
+        # "댓글 반응이 부정적인 계정",
     ]
 
     # ── 필수 항목 ──────────────────────────────────────────────────
@@ -172,14 +177,6 @@ def main():
         placeholder="광고 목표를 선택해주세요",
         help="이번 광고 캠페인을 통해 달성하려는 목표를 선택해주세요.",
     )
-    if ad_goal_select == "기타 (직접 입력)":
-        ad_goal_custom = st.text_input(
-            "광고 목표 직접 입력",
-            placeholder="달성하고 싶은 목표를 입력해주세요",
-        )
-    else:
-        ad_goal_custom = ""
-
     priority_factors = st.multiselect(
         "우선 고려 요소 * (최대 3개)",
         PRIORITY_FACTOR_OPTIONS,
@@ -217,8 +214,22 @@ def main():
             "피하고 싶은 인플루언서 유형",
             EXCLUDE_TYPE_OPTIONS,
             max_selections=3,
-            help="피하고 싶은 인플루언서 유형이 있다면 선택해주세요. (최대 3개)",
+            help=(
+                "피하고 싶은 인플루언서 유형이 있다면 선택해주세요. (최대 3개)\n\n"
+                "아래 유형은 선택과 무관하게 **항상 제외**됩니다 — "
+                "자극적·선정적 콘텐츠 / 최근 논란·부정 이슈 / 최근 90일간 게시 없음"
+            ),
         )
+        # '경쟁사 광고 이력' 제외는 경쟁사가 누구인지 알아야 판정할 수 있다. 같은 업종이라고
+        # 경쟁사인 것도 아니라(스킨케어 vs 색조) 추론하지 않고 광고주에게 직접 받는다.
+        competitor_input = st.text_input(
+            "경쟁사 브랜드명",
+            placeholder="예: 내추럴뷰티, 뷰티컴퍼니",
+            help="쉼표로 구분해 입력해주세요. '최근 경쟁사 광고 이력이 있는 계정'을 "
+                 "제외 유형으로 고른 경우, 여기 적은 브랜드와 협업한 이력이 있는 인플루언서를 제외합니다.",
+            disabled="최근 경쟁사 광고 이력이 있는 계정" not in exclude_types,
+        )
+        competitor_brands = [b.strip() for b in competitor_input.split(",") if b.strip()]
 
     st.markdown("")
 
@@ -233,15 +244,11 @@ def main():
         if not ad_goal_select:
             st.error("광고 목표를 선택해주세요.")
             return
-        if ad_goal_select == "기타 (직접 입력)" and not ad_goal_custom.strip():
-            st.error("광고 목표를 직접 입력해주세요.")
-            return
         if not priority_factors:
             st.error("우선 고려 요소를 1개 이상 선택해주세요.")
             return
 
-        ad_goal = ad_goal_custom.strip() if ad_goal_select == "기타 (직접 입력)" else ad_goal_select
-        budget_max = BUDGET_OPTIONS[budget_label]
+        ad_goal = ad_goal_select
         min_followers, max_followers = FOLLOWER_TIER_OPTIONS[follower_label]
         post_duration_val = "" if only_story else post_duration
 
@@ -251,12 +258,13 @@ def main():
             advertiser=advertiser.strip(),
             ad_goal=ad_goal,
             priority_factors=priority_factors,
-            budget_max=budget_max,
+            budget=budget_label,
             min_followers=min_followers,
             max_followers=max_followers,
             content_format=content_format,
             post_duration=post_duration_val,
             exclude_types=exclude_types,
+            competitor_brands=competitor_brands,
         )
 
         # 도구명 → 사람이 읽기 쉬운 라벨

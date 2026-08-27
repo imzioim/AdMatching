@@ -8,7 +8,9 @@
 - 가중치/임계값은 12주차 초기 가설값 그대로.
 """
 
+import re
 import statistics
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Optional
@@ -72,6 +74,22 @@ _STORY_COEF = 0.55  # 스토리 단가 = 피드 × 0.55 (가설값)
 # 예산 선택값 → 최대 예산 금액(원) 조회. 미지정/무제한이면 None.
 def budget_max_won(budget: str) -> Optional[int]:
     return _BUDGET_MAX_WON.get(budget)
+
+
+# 라벨 표기 흔들림 흡수 — LLM이 예산 라벨을 만들어 넘기는 자리가 있어 물결 변형(전각·유니코드)·
+# 하이픈·앞뒤 공백이 섞일 수 있다. 흔들린 라벨을 그대로 거부하면 예산이 '아직 정해지지 않음'
+# (상한 없음)이 되어 **예산 조건이 통째로 사라진다** — 크래시가 없어 더 안 보인다.
+# 라벨을 받는 쪽은 전부 이 함수를 거쳐야 한다. 한쪽만 관대하면 같은 입력을 한쪽은 살리고
+# 한쪽은 버린다(실제로 그런 비대칭이 있었다).
+_TILDE_LOOKALIKES = ("∼", "〜", "－", "-", "–", "—")
+
+
+def normalize_budget_label(raw: Optional[str]) -> str:
+    """예산 라벨의 표기 변형(전각 문자·물결 변형·공백)을 BudgetRange 표기로 정규화한다."""
+    text = unicodedata.normalize("NFKC", str(raw or "")).strip()  # 전각 숫자·전각 물결(～) 흡수
+    for char in _TILDE_LOOKALIKES:
+        text = text.replace(char, "~")
+    return re.sub(r"\s*~\s*", "~", text)  # '10만 ~ 50만원' → '10만~50만원'
 
 
 # 복수 콘텐츠 형식 중 '가장 비싼' 형식 하나를 골라 단가 계산 기준으로 삼는다.
@@ -208,9 +226,62 @@ def reputation_score(flag: ReputationFlag) -> float:
     return {"clean": 1.0, "caution": 0.3, "unknown": 0.5, "danger": 0.0}.get(flag, 0.5)
 
 
-# 경쟁사 협업 여부 탐지 — 현재는 미구현 stub(항상 False).
-def detect_competitor(profile: InfluencerProfile, brand: str) -> bool:
-    """경쟁사 협업 탐지. 추후 LLM 기반으로 구현 — 현재는 항상 False."""
+# 브랜드명 비교용 정규화 — 표기 흔들림(공백·대소문자·전각)을 흡수한다.
+def _normalize_brand(name: str) -> str:
+    return unicodedata.normalize("NFKC", str(name or "")).lower().replace(" ", "").strip()
+
+
+# 부분 포함 매칭이라 1글자는 아무 브랜드에나 걸려 후보를 무차별 제거한다. 정규화(공백 제거)가
+# 길이 판정보다 먼저라 "L G"는 "lg"(2글자)로 살아남고 "그 "는 "그"(1글자)로 버려진다.
+_MIN_BRAND_NAME_LEN = 2
+
+
+def usable_competitor_targets(competitor_brands: Sequence[str]) -> list[str]:
+    """판정에 실제로 쓰이는 경쟁사 이름만 정규화해 돌려준다(너무 짧은 건 버림).
+
+    detect_competitor가 내부에서 쓰지만 **밖으로도 공개한다** — 호출측이
+    '입력은 있는데 쓸 수 있는 게 하나도 없다'를 구분해 안내할 수 있어야 하기 때문이다.
+    이걸 감춰 두면 1글자만 입력했을 때 필터가 조용히 아무 일도 안 한다.
+    """
+    return [
+        n for n in (_normalize_brand(b) for b in competitor_brands or ())
+        if len(n) >= _MIN_BRAND_NAME_LEN
+    ]
+
+
+def detect_competitor(profile: InfluencerProfile, competitor_brands: Sequence[str]) -> bool:
+    """협업 이력에 광고주가 지정한 경쟁사가 있으면 True.
+
+    '경쟁사'를 카테고리로 추론하지 않는 이유: classify_brand_category는 브랜드명에 카테고리
+    단어가 들어있는지만 보기 때문에 '내추럴뷰티'는 걸리고 '퓨어스킨'은 안 걸린다 — 판정이
+    작명에 좌우된다. 또 같은 업종이어도 경쟁이 아닐 수 있고(스킨케어 vs 색조) 다른 업종이어도
+    경쟁일 수 있어, 카테고리 일치는 경쟁 관계의 대리 지표로 부적절하다. 그래서 광고주가 직접
+    지정한 목록과만 대조한다.
+
+    매칭은 정규화(공백 제거·소문자) 후 부분 포함까지 인정한다 — '그린코스메틱'으로 지정해도
+    협업 이력의 '그린코스메틱 코리아'가 걸리도록. 실제로 쓰이는 이름은
+    usable_competitor_targets()가 정한다(1글자는 버려진다).
+    """
+    targets = usable_competitor_targets(competitor_brands)
+    if not targets:
+        return False
+    for collab in profile.collaborated_brands:
+        # 협업 이력도 정규화한다 — targets는 이미 정규화돼 있어 한쪽만 하면 같은 브랜드도
+        # 안 걸린다('pureskin' vs 'Pure Skin').
+        c = _normalize_brand(collab)
+        # 빈 문자열은 **모든 문자열의 부분**이라('' in '아무거나' == True) 걸러내지 않으면
+        # targets 전부와 매칭돼 무조건 True가 된다. 공백뿐인 이력이 여기로 온다.
+        if not c:
+            continue
+        # t = 광고주가 지정한 경쟁사, c = 인플루언서가 협업한 브랜드 (둘 다 정규화됨).
+        # 양방향으로 보는 이유: 어느 쪽이 더 긴 표기일지 모른다 — 지정 '그린코스메틱' ⊂ 이력
+        # '그린코스메틱 코리아'(t in c)일 수도, 이력 '그린' ⊂ 지정 '그린코스메틱'(c in t)일 수도.
+        # ⚠️ 길이 하한(_MIN_BRAND_NAME_LEN)은 targets에만 걸려 있고 c에는 없다. 이력에 1글자
+        # 브랜드명이 있으면 c in t 방향으로 아무 경쟁사에나 걸려 무관한 후보가 제외된다.
+        # 지금 막지 않는 건 출처가 달라서다 — targets는 광고주 자유 입력(오타·부분 입력이 흔함)
+        # 이지만 c는 DB의 협업 이력이라 1글자가 드물다. Neo4j 실데이터 전환 시 재확인할 것.
+        if any(t in c or c in t for t in targets):
+            return True
     return False
 
 
@@ -335,13 +406,102 @@ _MIN_AD_POSTS = 3
 _BY_CATEGORY_KEYS = ("beauty", "fashion", "food", "fitness", "lifestyle", "tech", "etc")
 
 
+# 광고 게시물 비율이 '높음' 기준 이상인지. 경고(ad_ratio_high)와 하드 제외가 같은 임계값을 쓰도록
+# 술어를 공개해 둔다 — 광고주가 '광고 비율이 높은 계정'을 제외 유형으로 고르면 이 기준으로 걸러진다.
+def has_high_ad_ratio(profile: InfluencerProfile) -> bool:
+    """광고 게시물 비율이 임계값(_AD_RATIO_HIGH) 이상이면 True."""
+    return profile.ad_post_ratio >= _AD_RATIO_HIGH
+
+
+def ad_ratio_high_threshold() -> float:
+    """하드 제외 사유 문구에 쓰는 임계값(%) — 임계값을 한 곳(_AD_RATIO_HIGH)에서만 관리하기 위함."""
+    return _AD_RATIO_HIGH
+
+
+# ============================================================
+# 참여율 '낮음' 하한 — 팔로워 구간별 (단위: 퍼센트. 3.76 == 3.76%)
+# ============================================================
+# 왜 구간별인가: ER은 팔로워 수와 역상관이라 단일 기준을 쓰면 큰 계정이 '반응이 나빠서'가 아니라
+# '커서' 잘린다. 선택지 이름도 '팔로워 수 **대비**'다.
+#
+# 근거(2026-08 조사): HypeAuditor 인스타 7,600만 계정의 (좋아요+댓글)/팔로워 평균 —
+#   나노 2.19%(2023)→1.73%(2024) / 1만~5만 0.99% / 5만~50만 0.86% / 50만~100만 0.87% / 100만+ 0.94%.
+# 각 구간 평균의 **약 절반**을 하한으로 잡았다. 평균 자체를 컷으로 쓰면 정의상 후보 절반이
+# 사라지고(ER 분포는 롱테일이라 실제론 더), '허수로 의심되는 수준만 제거'라는 목적과 어긋난다.
+# ⚠️ 자료는 구간별 '평균'만 준다. 분포를 몰라 '절반'이 하위 몇 %인지는 알 수 없다 —
+#    실제 후보풀의 ER 분포를 보고 재조정할 것.
+#
+# ⚠️ 이 값은 '품질 기준선'이 아니라 **허수 의심 하한선**이다. 통과 = 참여율이 좋다는 뜻이 아니며,
+#    실제 변별은 랭킹(min-max 정규화된 eng_rate)이 한다.
+# ⚠️ 기준연도 2023~2024. ER은 매년 14~24% 하락 중이라 방치하면 점점 공격적이 된다 — 최소 연 1회 재보정.
+# ⚠️ 팔로워 분모 산식 전용 수치다. 도달/조회수 분모 벤치마크(3~10배 큼)를 여기 섞지 말 것.
+_MIN_ER_PCT_NANO = 1.0  # ~1만
+_MIN_ER_PCT_MICRO = 0.5  # 1만~10만
+_MIN_ER_PCT_MACRO = 0.4  # 10만~100만
+# 메가(100만+)는 평균이 되레 반등한다(10만~50만 0.86 / 50만~100만 0.87 / 100만+ 0.94).
+# 절반 규칙대로면 0.47인데 0.45로 뒀다.
+#
+# 매크로(0.4)보다 높게 둔 **순서는 허수 분포와 맞다** — 허수는 매크로에서 정점을 찍고 메가에서
+# 꺾인다(SociaVault Labs 2026-02, 인스타+틱톡 10만 계정·12지표: 나노 27.6 / 마이크로 34.9 /
+# 미드 41.3 / 매크로(100K~500K) 48.3 / 메가(500K+) 43.7%). 10만이 단가가 뛰는 '사기 절벽'이고,
+# 메가는 브랜드 검증이 강해 되레 낮아진다. https://sociavault.com/labs/reports/fake-follower-study-2026
+# ⚠️ 단일 연구 + 구간 경계가 우리와 다름(연구 mega=500K+) + 틱톡이 절반 — 방향만 참고할 것.
+#
+# ⚠️ 반면 절반 규칙(0.47)에서 0.02%p 더 깎은 데는 근거가 없다. 종전 주석의 '대형은 잘못 자를 때
+# 손실이 커서 매크로와 같은 폭만큼 낮췄다'는 — 무슨 손실인지 확인된 바 없고, '같은 폭'도 사실과
+# 다르며(매크로는 절반 대비 0.03 낮춘 0.4, 메가는 0.02), 위 수치대로면 메가 허수율은 나노의
+# 1.6배(43.7 vs 27.6)라 관대할 게 아니라 **오히려 엄격할 이유가 있는 구간**이다.
+# 그래도 두는 건 영향이 없어서다 — 매크로와 0.05%p 차이인 데다 현재 후보 데이터에 메가가 한 명도
+# 없어 이 분기는 아직 밟히지 않는다. 구간을 나눈 주 목적도 값이 아니라 UI(FOLLOWER_TIER_OPTIONS)와
+# 용어를 맞춰 '메가'가 매크로에 조용히 섞이지 않게 하는 것이다.
+# ⚠️ 실데이터의 티어별 ER 분포를 확인하기 전에는 이 값을 근거 삼아 더 낮추지 말 것.
+_MIN_ER_PCT_MEGA = 0.45  # 100만~
+# 구간 경계는 UI(app.py FOLLOWER_TIER_OPTIONS)의 나노/마이크로/매크로/메가와 맞춘다.
+_TIER_NANO_MAX = 10_000
+_TIER_MICRO_MAX = 100_000
+_TIER_MACRO_MAX = 1_000_000
+
+
+def min_engagement_rate_pct(follower_count: int) -> float:
+    """팔로워 구간에 해당하는 참여율 하한(%)."""
+    if follower_count <= _TIER_NANO_MAX:
+        return _MIN_ER_PCT_NANO
+    if follower_count <= _TIER_MICRO_MAX:
+        return _MIN_ER_PCT_MICRO
+    if follower_count <= _TIER_MACRO_MAX:
+        return _MIN_ER_PCT_MACRO
+    return _MIN_ER_PCT_MEGA
+
+
+def has_low_engagement(profile: InfluencerProfile) -> bool:
+    """팔로워 구간 기준 대비 참여율이 비정상적으로 낮으면 True.
+
+    engagement_rate == 0은 '낮다'가 아니라 **'수집 안 됨'**이다(필드 기본값이 0.0).
+    그대로 비교하면 참여율 데이터가 없는 프로필이 전원 하드 제외되므로 0 초과만 판정한다.
+    """
+    er = profile.engagement_rate
+    return 0 < er < min_engagement_rate_pct(profile.follower_count)
+
+
 # 프로필의 원천 지표로부터 광고 피로도·성과 안정성 등 파생 정량 지표를 계산.
 def compute_quantitative_metrics(profile: InfluencerProfile) -> dict:
-    """DB 저장 크롤링 데이터로 정량 지표 산출 (실시간 크롤링 없음)."""
+    """DB 저장 크롤링 데이터로 정량 지표 산출 (실시간 크롤링 없음).
+
+    `ad_fatigue_index`는 **측정 불가면 None**이다. 피로도는 두 참여율의 비율
+    (`1 − 광고 참여율 / 일반 참여율`)이라 한쪽이라도 없으면 정의되지 않는데, 관련 필드
+    (`ad_post_count`·`ad_engagement_rate`·`engagement_rate`)가 전부 0을 기본값으로 갖는다.
+    그대로 계산하면 **협찬 이력이 없는 프로필이 피로도 1.0(= 광고 반응 100% 하락)** 이 되어
+    ad_fatigue_high 경고까지 붙는다 — 광고를 한 번도 안 한 계정에 대한 명백한 거짓이다.
+    0.0으로 두는 것도 '피로도 없음(좋음)'이라는 반대 방향의 거짓이라 None으로 남긴다.
+    (`has_low_engagement`가 `0 < er` 가드로 '미수집'을 구분하는 것과 같은 이유.)
+    """
     eng = profile.engagement_rate       # 일반 게시물 참여율
     ad_eng = profile.ad_engagement_rate  # 광고 게시물 참여율
-    # 광고 피로도 = 1 − (광고 참여율 / 일반 참여율). 광고 반응이 낮을수록 1에 근접, 음수는 0으로
-    fatigue = max(0.0, 1 - ad_eng / eng) if eng > 0 else 0.0
+    # 광고 피로도 = 1 − (광고 참여율 / 일반 참여율). 광고 반응이 낮을수록 1에 근접, 음수는 0으로.
+    # 세 값이 모두 '수집됨'일 때만 계산한다 — 0은 '반응이 없다'가 아니라 '데이터가 없다'다.
+    fatigue: Optional[float] = None
+    if profile.ad_post_count > 0 and ad_eng > 0 and eng > 0:
+        fatigue = round(max(0.0, 1 - ad_eng / eng), 3)
     samples = list(profile.recent_post_engagements)  # 최근 게시물별 참여 수 표본
     if samples:
         mean = statistics.mean(samples)
@@ -357,7 +517,7 @@ def compute_quantitative_metrics(profile: InfluencerProfile) -> dict:
         "post_frequency": profile.post_frequency,
         "ad_post_ratio": round(profile.ad_post_ratio, 2),
         "ad_engagement_rate": round(ad_eng, 2),
-        "ad_fatigue_index": round(fatigue, 3),
+        "ad_fatigue_index": fatigue,  # None = 측정 불가 (계산 시점에 이미 반올림)
         "performance_stability": round(stability, 3),
         "performance_variance": round(variance, 1),
     }
@@ -381,10 +541,11 @@ def detect_warnings(
             "flag": "ad_ratio_high",
             "message": f"최근 게시물 중 광고 비율이 {profile.ad_post_ratio:.0f}%예요. 팔로워의 광고 피로도가 높을 수 있어요.",
         })
-    if metrics["ad_fatigue_index"] >= _AD_FATIGUE_HIGH:
+    fatigue = metrics["ad_fatigue_index"]  # None = 측정 불가 → 반응이 낮다고 말하지 않는다
+    if fatigue is not None and fatigue >= _AD_FATIGUE_HIGH:
         warnings.append({
             "flag": "ad_fatigue_high",
-            "message": f"광고 게시물 반응이 일반 게시물 대비 {round(metrics['ad_fatigue_index'] * 100)}% 낮아요. 광고 효과가 제한적일 수 있어요.",
+            "message": f"광고 게시물 반응이 일반 게시물 대비 {round(fatigue * 100)}% 낮아요. 광고 효과가 제한적일 수 있어요.",
         })
     if profile.recent_post_engagements and metrics["performance_stability"] < _PERF_UNSTABLE:
         warnings.append({
@@ -396,7 +557,20 @@ def detect_warnings(
             "flag": "cost_estimate_low_confidence",
             "message": "릴스 조회수 데이터가 없어 피드 기준으로 단가를 추정했어요. 실제 단가와 차이가 있을 수 있어요.",
         })
-    if profile.ad_post_count < _MIN_AD_POSTS:
+    # 피로도 지수를 그대로 믿지 말라는 안내. '측정 불가'와 '표본 부족'은 서로 다른 이야기라
+    # 문구를 나눈다 — 측정 불가인데 아무 말도 없으면 리포트가 metrics의 null만 보고 침묵한다.
+    if fatigue is None:
+        if profile.ad_post_count == 0:
+            why = "광고 게시물이 없어"
+        elif profile.ad_engagement_rate <= 0:
+            why = "광고 게시물의 반응 데이터가 없어"
+        else:
+            why = "일반 게시물의 참여율 데이터가 없어"
+        warnings.append({
+            "flag": "ad_fatigue_low_confidence",
+            "message": f"{why} 광고 피로도를 계산할 수 없어요. 광고 효과는 다른 지표로 판단하세요.",
+        })
+    elif profile.ad_post_count < _MIN_AD_POSTS:
         warnings.append({
             "flag": "ad_fatigue_low_confidence",
             "message": "광고 게시물 수가 적어 광고 피로도 지수의 신뢰도가 낮아요. 참고용으로만 활용하세요.",
@@ -424,9 +598,15 @@ def build_collaboration_history(profile: InfluencerProfile, target_category: Opt
     return {
         "by_category": by_category,
         "similar_category_exists": similar,
-        # 경쟁사 탐지는 추후 LLM에서 (현재 stub)
+        # 이 함수는 경쟁사를 **확인하지 않는다** — competitor_brands를 인자로 받지 않아
+        # detect_competitor(구현 완료)를 호출할 수 없다. 그래서 False('확인했고 없음')가 아니라
+        # None('확인 안 함')이 지금 상태를 정확히 나타낸다. 실제 판정은 check_hard_exclusions가
+        # 따로 하고, 걸린 후보는 리포트에 닿기 전에 빠진다.
+        # ⚠️ 여기에 판정을 붙이려면 competitor_brands를 인자로 받아야 한다. 그전까지 이 값을
+        # '경쟁사 없음'으로 읽지 말 것 — 광고주가 경쟁사 제외를 안 골랐으면(그때는 UI가 브랜드
+        # 입력을 잠근다) 아무도 물어본 적이 없다.
         "competitor_info": {
-            "competitor_detected": False, "competitor_brand": None,
+            "competitor_detected": None, "competitor_brand": None,
             "confidence_score": None, "detection_basis": None,
         },
         # 월별 광고 빈도 추이는 크롤링 데이터 미수집 → 데이터 보강 시 채움

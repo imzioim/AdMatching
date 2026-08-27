@@ -29,19 +29,48 @@ PriorityFactor = Literal[
     "균형 있게 추천받기",
 ]
 
+# 선택지 9개가 다 같은 방식으로 처리되지는 않는다. 셋으로 갈린다:
+#   1) 안전·품질 기본값 — 선택과 무관하게 '항상' 적용(의도된 설계):
+#      자극적·선정적(content_flag) / 최근 논란(reputation_flag=="danger") — check_hard_exclusions,
+#      최근 게시 활동 적음(passes_activity 90일) — build_candidate_pool
+#   2) 선택이 반영되는 것:
+#      광고 게시물 비율 높음 — 고르면 scoring.has_high_ad_ratio(기준 40%) 이상을 하드 제외.
+#                            안 고르면 종전대로 ad_ratio_high 경고 감점(0.05)만.
+#      최근 경쟁사 광고 이력 — 고르면 scoring.detect_competitor가 협업 이력을 광고주가 지정한
+#                            competitor_brands와 대조해 하드 제외(정규화 후 부분 포함까지 인정).
+#                            단 판정에 쓸 이름이 없으면(목록이 비었거나 전부 1글자) 아무도 안
+#                            걸리며, 그 사실은 check_hard_exclusions가 안내 메시지로 알린다.
+#      팔로워 대비 참여율 낮음 — 고르면 scoring.has_low_engagement(구간별 하한: 나노 1.0 /
+#                            마이크로 0.5 / 매크로 0.4 / 메가 0.45%) 미만을 하드 제외.
+#                            안 고르면 종전대로 eng_rate가 base_score에 반영돼 순위만 밀린다.
+#   3) ⚠️ 미구현 — 골라도 '제외'되지 않는다(선택이 무의미. 지표 자체가 점수에서 빠진다는 뜻은 아님):
+#      댓글 반응 부정적 — 제외·감점 없음. 반영되는 건 댓글 '수'뿐이고 긍부정 판정 데이터가 없어
+#                        오히려 악플로 댓글이 많으면 _ad_goal_score가 올라갈 수 있다(의도와 역방향)
+#      논쟁성 콘텐츠 · 유머/밈 중심 — 제외·감점 없음. 판정 데이터 없음
+#      → 이 셋은 콘텐츠·감성 분석 데이터가 없어 현재 데이터로는 구현 불가.
+#   → 3)의 처리 방향은 팀 결정 사항. 자세한 내용은 이슈 #16 참고.
 ExcludeType = Literal[
     "광고 게시물 비율이 높은 계정",
-    "최근 논란 또는 부정 이슈가 확인된 계정",
-    "브랜드와 무관한 논쟁성 콘텐츠 비중이 높은 계정",
-    "자극적이거나 선정적인 콘텐츠가 많은 계정",
-    "브랜드 톤과 맞지 않는 유머/밈 중심 계정",
-    "댓글 반응이 부정적인 계정",
     "팔로워 수 대비 참여율이 낮은 계정",
-    "최근 게시 활동이 적은 계정",
     "최근 경쟁사 광고 이력이 있는 계정",
+    # ── 아래는 UI 선택지에서 뺐다(app.py EXCLUDE_TYPE_OPTIONS도 같은 항목이 주석 처리돼 있다).
+    #    되살릴 땐 양쪽 주석을 함께 풀 것. 이슈 #16 참고.
+    # [A] 위 1)의 안전·품질 기본값 — 기능은 그대로 동작하나 광고주가 고를 필요가 없다.
+    # "자극적이거나 선정적인 콘텐츠가 많은 계정",
+    # "최근 논란 또는 부정 이슈가 확인된 계정",
+    # "최근 게시 활동이 적은 계정",
+    # [B] 위 3)의 미구현 — 판정 데이터가 없어 골라도 아무 일이 일어나지 않는다.
+    # "브랜드와 무관한 논쟁성 콘텐츠 비중이 높은 계정",
+    # "브랜드 톤과 맞지 않는 유머/밈 중심 계정",
+    # "댓글 반응이 부정적인 계정",
 ]
 
 # 광고주 입력 선택지 (supervisor가 보내는 값이 이 선택지와 일치해야 함)
+# ⚠️ 아래 줄 순서를 바꾸지 말 것 — **순서 자체가 동작한다.** Literal은 보통 허용값 목록이라
+#    순서에 뜻이 없지만, supervisor의 recovery_tools._BUDGET_LADDER가 이 순서를 그대로 읽어
+#    예산을 한 칸씩 올린다(그래서 오름차순이어야 하고, 정렬하면 완화가 축소로 뒤집힌다).
+#    구간을 추가·변경할 땐 scoring._BUDGET_MAX_WON도 같이 갱신할 것 — 빠뜨리면 그 구간의
+#    상한이 None('무제한')으로 읽혀 예산 필터가 통째로 풀린다.
 BudgetRange = Literal[
     "10만원 미만",
     "10만~50만원",
@@ -68,7 +97,7 @@ PostDuration = Literal["1개월", "3개월 (90일)", "6개월 (180일)", "1년 �
 
 # ============================================================
 # 입력 — 캠페인 브리프 (supervisor → 추천 agent 입력 계약)
-# 필수 5개 + 선택 4개. 이 형태가 곧 입력 계약.
+# 필수 5개 + 선택 5개. 이 형태가 곧 입력 계약.
 # ============================================================
 class CampaignInput(TypedDict):
     # 기본 입력 (필수)
@@ -80,10 +109,18 @@ class CampaignInput(TypedDict):
     ad_goal: AdGoal
     priority_factors: list[PriorityFactor]  # 최대 3개
     # 세부 조건 (선택)
+    # 광고주가 직접 지정한 경쟁사 브랜드명. '경쟁사'는 정의상 광고주만 아는 정보라
+    # (같은 업종이어도 경쟁이 아닐 수 있고 다른 업종이어도 경쟁일 수 있다) 추론하지 않고 입력받는다.
+    # 비어 있으면 경쟁사 하드 필터는 적용되지 않는다 — check_hard_exclusions가 그 사실을 요약에 남긴다.
+    competitor_brands: Optional[list[str]]
     content_format: Optional[list[ContentFormat]]
     post_duration: Optional[PostDuration]
     brand_tone: Optional[str]  # '기타 직접 입력'이 있으므로 str 유지
     exclude_types: Optional[list[ExcludeType]]  # 최대 3개
+    # map_input이 걸러낸, ExcludeType에 없는 값들. 경계에서 조용히 버리면 광고주는 제외했다고
+    # 믿는데 필터가 안 걸린다 — check_hard_exclusions가 이걸 읽어 요약에 남긴다.
+    # (정상 경로에선 항상 비어 있다. supervisor가 재시도하며 라벨을 타이핑할 때만 채워진다.)
+    unrecognized_exclude_types: Optional[list[str]]
 
 
 # ============================================================
@@ -115,7 +152,9 @@ class QuantitativeMetrics(TypedDict):
     post_frequency: int  # 최근 30일 게시물 수
     ad_post_ratio: float  # 광고 게시물 비율 (%)
     ad_engagement_rate: float  # 광고 게시물 참여율 (%)
-    ad_fatigue_index: float  # 광고 피로도 지수 (0~1)
+    # 광고 피로도 지수 (0~1). None = 측정 불가 — 광고 이력이 없거나 참여율이 수집되지 않은 경우.
+    # 0.0("피로도 없음")과 반드시 구분할 것: 협찬 경험이 없는 계정을 '광고 반응이 좋다'고 읽으면 안 된다.
+    ad_fatigue_index: Optional[float]
     performance_stability: float  # 성과 안정성 (중앙값 ÷ 평균값)
     performance_variance: float  # 성과 분산
 
@@ -135,7 +174,11 @@ class WarningFlag(TypedDict):
 
 # 경쟁사 협업 탐지 결과 (협업 이력의 일부)
 class CompetitorInfo(TypedDict):
-    competitor_detected: bool
+    # True=경쟁사 확인 / False=확인했고 없음 / None=**확인 안 함**.
+    # 판정은 광고주가 '경쟁사 제외'를 골랐을 때만 돌아서, 안 골랐으면 물어본 적조차 없다.
+    # 그걸 False로 적으면 '깨끗함을 확인했다'는 없는 근거가 리포트로 나간다.
+    # (ad_fatigue_index가 '측정 불가'를 None으로 두는 것과 같은 이유.)
+    competitor_detected: Optional[bool]
     competitor_brand: Optional[str]
     confidence_score: Optional[float]
     detection_basis: Optional[str]
@@ -298,6 +341,20 @@ class FinalRecommendation(TypedDict):
     warning_deduction: float
     budget_status: BudgetStatus
     negotiation_flag: bool
+    # ── 판단 근거 (리포트용) ─────────────────────────────────────────
+    # 리포트 agent가 '왜 제외됐는지 / 왜 이 점수인지'를 설명하려면 점수만으로는 부족하다.
+    # 값은 전부 각 차원 도구가 이미 만들어 둔 것이라 새로 계산하지 않는다.
+    # 무거운 원본(tone_analysis·creative_analysis·reputation_risk·legal_risk 전체)은 싣지 않고
+    # 사람이 읽을 수 있는 한 줄 요약(summary)과 판정만 담는다 — supervisor LLM 컨텍스트를
+    # 통과하는 값이라 벌크를 넣으면 이 아키텍처의 'LLM엔 요약만' 원칙이 깨진다.
+    score_breakdown: Optional[ScoreBreakdown]  # 선발 점수 3분해(제품적합·광고목표·우선요소)
+    metrics: Optional[QuantitativeMetrics]  # 참여율·광고피로도·성과안정성 등
+    warnings: list[WarningFlag]  # flag + 사람이 읽을 message (tier1은 flag 문자열만 — 크기 때문)
+    brand_fit_judgment: Optional[str]  # 적합 / 보통 / 부적합
+    brand_fit_summary: Optional[str]
+    brand_safety_judgment: Optional[str]  # 안전 / 주의 / 위험
+    brand_safety_summary: Optional[str]
+    estimated_cost: Optional[int]  # 게시 유지 기간까지 반영한 최종 추정 단가(원)
 
 
 # 대기 1순위 — 평가는 통과했으나 최종 순위에 밀린 후보 (탈락 아님)
@@ -335,6 +392,7 @@ class RemovedBreakdown(TypedDict):
     activity_filtered: int  # 활동 점검 탈락(비공개/비활동/장기 미게시)
     budget_cut: int  # 예산 1차 컷(budget_outlier)
     hard_excluded: int  # 하드 필터(콘텐츠/평판 danger/경쟁사)
+    safety_removed: int  # brand-safety 즉시제거(critical 논란/민감업종+과장광고) → tier2 운영자 검토
     final_unselected: int  # 평가는 통과했으나 최종 순위 밖(= 대기 tier1)
 
 

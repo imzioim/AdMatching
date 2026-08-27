@@ -197,6 +197,7 @@ def _empty_result() -> dict:
                 "activity_filtered": 0,
                 "budget_cut": 0,
                 "hard_excluded": 0,
+                "safety_removed": 0,
                 "final_unselected": 0,
             },
         },
@@ -216,6 +217,21 @@ def _extract_recommendation(state: dict) -> dict:
         return _empty_result()
 
 
+def _child_config(recursion_limit: int, parent_config: dict | None) -> dict:
+    """중첩 그래프에 넘길 RunnableConfig — 부모에서 **callbacks만** 물려받는다.
+
+    통째로 물려받지 않는 이유: 부모 config에는 LangGraph 런타임이 넣은 `configurable`
+    (thread_id·checkpoint_ns 등)·`run_id`가 들어 있어, 그대로 주면 중첩 그래프가 부모의
+    체크포인트 자리를 덮어쓸 수 있다. 관측성(langfuse)에 필요한 건 callbacks뿐이다.
+    recursion_limit은 추천 파이프라인이 자기 값을 쓴다(부모보다 스텝이 많다).
+    """
+    config: dict = {"recursion_limit": recursion_limit}
+    callbacks = (parent_config or {}).get("callbacks")
+    if callbacks:
+        config["callbacks"] = callbacks
+    return config
+
+
 # [표준 진입점·실행] 정제된 CampaignInput을 받아 빌드→invoke(실행)→결과 dict 추출까지 한 번에.
 def recommend(
     *,
@@ -228,12 +244,18 @@ def recommend(
     recursion_limit: int = 100,
     llm_client: LLMAnalysisClient | None = None,
     search_client: WebSearchClient | None = None,
+    parent_config: dict | None = None,
 ) -> dict:
     """확정된 캠페인 브리프 → 추천 결과(RecommendationResult dict). 추천 sub-agent 진입점.
 
     deep agent를 빌드해 invoke하고, VFS의 /recommendation.json을 추출해 반환한다.
     (전체 LLM 오케스트레이션이 동작하려면 provider의 실제 LLM이 필요하다.
      llm_client/search_client는 분석·검색 포트의 Fake 주입용 — 테스트에서 활용.)
+
+    `parent_config`는 이 함수를 부른 바깥 그래프의 RunnableConfig다. 여기서 config를
+    새로 만들면 **바깥의 langfuse callbacks가 끊겨 추천 구간이 trace에서 통째로 누락된다**
+    — 정작 가장 오래 걸리는 구간이다. supervisor 경로에서는 call_recommendation_agent가
+    `runtime.config`를 넘겨준다.
     """
     agent = create_recommendation_agent(
         repo=repo, brief=brief, provider=provider, model=model, api_key=api_key, base_url=base_url,
@@ -243,17 +265,21 @@ def recommend(
     final_state = agent.invoke(
         # ("user", str) 튜플·평범한 dict는 런타임에 메시지로 변환됨(LangGraph). 정적 타입만 무시.
         {"messages": [("user", kickoff)]},  # type: ignore[arg-type]
-        config={"recursion_limit": recursion_limit},
+        config=_child_config(recursion_limit, parent_config),
     )
     return _extract_recommendation(final_state)
 
 
 # [통합 진입점] supervisor의 평면 입력을 정규화(map_input)해 recommend()에 넘기는 얇은 어댑터.
-def run_recommendation(repo, **request) -> dict:
+def run_recommendation(repo, *, parent_config: dict | None = None, **request) -> dict:
     """supervisor 평면 입력(RecommendationRequest 필드) → 추천 결과(RecommendationResult dict).
 
     supervisor 통합용 단일 진입점. call_recommendation_agent가 이 함수 하나만 호출하면 되도록
     map_input(입력 정규화)과 recommend(실행)를 묶는다. repo는 호출측(container)이 주입한다.
     RecommendationRequest에 없는 여분 키(target_audience 등)는 map_input이 무시한다.
     """
-    return recommend(repo=repo, brief=map_input(cast(RecommendationRequest, request)))
+    return recommend(
+        repo=repo,
+        brief=map_input(cast(RecommendationRequest, request)),
+        parent_config=parent_config,
+    )
