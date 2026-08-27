@@ -102,7 +102,6 @@ class Testsupervisor_tool이_config를_넘긴다:
         tool.invoke(
             {
                 "target_categories": ["Beauty"],
-                "preferred_platforms": ["instagram"],
                 "runtime": ToolRuntime(
                     state={},
                     context=CampaignContext(ad_concept="c", ad_item="i", advertiser="a"),

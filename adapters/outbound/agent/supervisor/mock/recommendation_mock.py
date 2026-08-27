@@ -30,7 +30,6 @@ from langchain_core.tools import tool
 @tool
 def call_recommendation_agent(
     target_categories: list[str],
-    preferred_platforms: list[str],
     target_audience: str = "",
     ad_themes: list[str] = None,
     content_tone: str = "",
@@ -51,7 +50,6 @@ def call_recommendation_agent(
 
     Args:
         target_categories: `parse_ad_request`가 추출한 타겟 카테고리 목록
-        preferred_platforms: `parse_ad_request`가 추출한 선호 플랫폼 목록
         target_audience: `parse_ad_request`가 추출한 타겟 오디언스
         ad_themes: `parse_ad_request`가 추출한 광고 테마
         content_tone: `parse_ad_request`가 추출한 콘텐츠 톤

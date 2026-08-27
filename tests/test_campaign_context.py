@@ -65,7 +65,6 @@ def _call(captured, context=_CONTEXT, **overrides) -> dict:
     tool = create_call_recommendation_tool(repo=None)
     tool.invoke({
         "target_categories": ["Beauty"],
-        "preferred_platforms": ["instagram"],
         "runtime": _runtime(context),
         **overrides,
     })
@@ -94,7 +93,7 @@ class Test광고주_입력이_LLM을_거치지_않고_도달한다:
         """tool 시그니처에 폼 선택값이 남아 있으면 LLM이 또 타이핑하게 된다."""
         args = set(create_call_recommendation_tool(repo=None).args)
         assert args == {
-            "target_categories", "preferred_platforms",   # parse가 추출
+            "target_categories",                          # parse가 추출
             "target_audience", "ad_themes", "content_tone",  # parse가 추출
             "budget", "exclude_types",                    # 재시도 전용 override
         }

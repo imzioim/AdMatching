@@ -45,7 +45,6 @@ def create_call_recommendation_tool(repo: RecommendationRepositoryPort):
         # 아래 인자들과 성격이 달라 맨 앞에 둔다 — 위치는 동작에 영향이 없다.
         runtime: ToolRuntime[CampaignContext],
         target_categories: list[str],
-        preferred_platforms: list[str],
         target_audience: str = "",
         ad_themes: Optional[list[str]] = None,
         content_tone: str = "",
@@ -66,7 +65,6 @@ def create_call_recommendation_tool(repo: RecommendationRepositoryPort):
 
         Args:
             target_categories: `parse_ad_request`가 추출한 타겟 카테고리 목록
-            preferred_platforms: `parse_ad_request`가 추출한 선호 플랫폼 목록
             target_audience: `parse_ad_request`가 추출한 타겟 오디언스 (추천은 현재 미사용)
             ad_themes: `parse_ad_request`가 추출한 광고 테마 (추천은 현재 미사용)
             content_tone: `parse_ad_request`가 추출한 콘텐츠 톤 → 내부 brand_tone으로 매핑
@@ -99,7 +97,6 @@ def create_call_recommendation_tool(repo: RecommendationRepositoryPort):
             "ad_goal": campaign.ad_goal,
             "priority_factors": list(campaign.priority_factors),
             "target_categories": target_categories or [],
-            "preferred_platforms": preferred_platforms or [],
             "budget": effective_budget,
             "content_format": list(campaign.content_format) or None,
             "post_duration": campaign.post_duration or "1개월",

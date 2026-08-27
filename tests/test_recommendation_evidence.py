@@ -139,7 +139,7 @@ class Test범위_제한:
         )
 
         mock_out = _json.loads(
-            mock_tool.invoke({"target_categories": ["Beauty"], "preferred_platforms": ["instagram"]})
+            mock_tool.invoke({"target_categories": ["Beauty"]})
         )
         assert set(mock_out) == set(_empty_result())
 

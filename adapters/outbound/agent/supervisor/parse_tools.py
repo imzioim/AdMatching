@@ -1,7 +1,7 @@
 """Supervisor 입력 파싱 툴.
 
 사용자 자유 텍스트(ad_concept, ad_item, advertiser)에서
-target_categories, preferred_platforms, target_audience, ad_themes, content_tone을
+target_categories, target_audience, content_tone을
 LLM structured output으로 추출합니다.
 
 광고주가 폼에서 고른 값(예산·우선 고려 요소·제외 유형 등)은 LLM을 거치지 않고
@@ -22,14 +22,32 @@ VALID_CATEGORIES = [
     "Travel", "Fitness", "Gaming", "Music", "Education", "Lifestyle",
 ]
 
-VALID_PLATFORMS = ["instagram", "youtube", "tiktok", "blog", "twitter"]
+_CATEGORY_KEYWORDS: dict[str, list[str]] = {
+    "Beauty": ["뷰티", "화장품", "스킨케어", "메이크업", "립스틱", "파운데이션", "beauty", "cosmetic", "skincare"],
+    "Fashion": ["패션", "의류", "옷", "가방", "신발", "액세서리", "fashion", "clothing", "apparel"],
+    "Tech": ["테크", "기술", "전자", "IT", "앱", "소프트웨어", "가전", "tech", "gadget", "software"],
+    "Food": ["식품", "음식", "음료", "먹거리", "요리", "베이커리", "food", "beverage", "snack"],
+    "Travel": ["여행", "관광", "호텔", "항공", "숙박", "travel", "tourism", "hotel"],
+    "Fitness": ["피트니스", "헬스", "운동", "다이어트", "요가", "fitness", "gym", "workout", "health"],
+    "Gaming": ["게임", "gaming", "게이밍", "e스포츠", "콘솔", "game"],
+    "Music": ["음악", "뮤직", "악기", "공연", "music", "concert", "audio"],
+    "Education": ["교육", "학습", "강의", "공부", "튜터링", "education", "learning", "study"],
+    "Lifestyle": ["라이프스타일", "생활", "인테리어", "홈", "친환경", "lifestyle", "home", "eco"],
+}
+
+
+def _fallback_categories(
+    ad_item: str, advertiser: str, target_audience: str, content_tone: str,
+) -> list[str]:
+    """LLM이 카테고리를 하나도 못 뽑았을 때 광고 정보 키워드로 대신 추론한다."""
+    text = f"{ad_item} {advertiser} {target_audience} {content_tone}".lower()
+    matched = [c for c, keywords in _CATEGORY_KEYWORDS.items() if any(kw in text for kw in keywords)]
+    return matched or ["Lifestyle"]
 
 
 class ParsedAdFields(BaseModel):
     target_categories: list[str]
-    preferred_platforms: list[str]
     target_audience: str
-    ad_themes: list[str]
     content_tone: str
 
 
@@ -45,39 +63,20 @@ _PARSE_PROMPT = """다음 광고 정보를 분석하여 아래 항목을 추출�
 선택 가능한 목록에서 관련성 높은 것만 고르세요: {categories}
 억지로 많이 넣지 마세요.
 
-### preferred_platforms (플랫폼)
-선택 가능한 목록에서 광고에 적합한 것만 고르세요: {platforms}
-
 ### target_audience (타겟 오디언스)
-이 광고가 도달하고자 하는 타겟을 한 문장으로 작성하세요.
+이 광고가 도달하고자 하는 타겟의 **연령대와 성별**만 작성하세요.
 
-연령, 성별, 관심사, 라이프스타일, 소비 성향이 드러나게 작성하세요.
-입력에 명시되지 않은 정보는 과도하게 추정하지 마세요.
-불명확하면 "타겟 정보가 구체적으로 주어지지 않음"이라고 작성하세요.
-
-예:
-"친환경에 관심 있는 20~30대 여성"
-"게임을 즐기는 10~20대 남성"
-"바쁜 일상 속에서 건강을 챙기고 싶은 직장인"
-"감성적인 프리미엄 소비를 선호하는 20~30대"
-
-### ad_themes (광고 테마)
-광고 컨셉에서 핵심 키워드를 3~5개 추출하세요.
-
-아래 유형 중 해당되는 것을 우선으로 추출하세요:
-- 브랜드 가치/포지셔닝: 친환경, 프리미엄, 신뢰감, 자연주의
-- 제품/서비스 특성: 가볍다, 오래가는, 간편한, 자연성분
-- 캠페인 분위기/무드: 감성적, 트렌디, 유머러스, 도전적
-- 타겟 라이프스타일: 미니멀, 홈카페, 홈트레이닝, 여행자
-
-포함하지 말아야 할 것:
-- "좋은", "최고", "저렴한" 같은 모호하고 범용적인 단어
-- target_categories에 이미 포함된 카테고리명 중복 입력
+입력에 연령대·성별이 명시되어 있으면 그대로 반영하세요.
+명시되어 있지 않다면 광고 컨셉·아이템·광고주 정보를 바탕으로 가장 가능성 높은 연령대와
+성별을 추론해서 작성하세요. 추론한 경우에도 반드시 값을 채우세요 — 빈 값이나
+"정보 없음"으로 남기지 마세요.
+특정 연령·성별에 국한되지 않는 광고라면 "전 연령", "남녀 무관"처럼 작성하세요.
 
 예:
-["친환경", "지속가능성", "제로웨이스트", "미니멀 라이프"]
-["게이밍", "고성능", "e스포츠", "커뮤니티"]
-["홈카페", "감성", "핸드드립", "일상 소확행"]
+"20~30대 여성"
+"10~20대 남성"
+"전 연령 남녀"
+"30~40대 여성 중심"
 
 ### content_tone (콘텐츠 톤)
 이 광고에 어울리는 콘텐츠 분위기를 한 문장으로 작성하세요.
@@ -102,7 +101,7 @@ def create_parse_ad_request_tool(llm: Any):
 
     @tool
     def parse_ad_request(runtime: ToolRuntime[CampaignContext]) -> str:
-        """광고 정보에서 카테고리, 플랫폼, 타겟 오디언스, 광고 테마, 콘텐츠 톤을 추출합니다.
+        """광고 정보에서 카테고리, 타겟 오디언스, 콘텐츠 톤을 추출합니다.
 
         **인자가 없습니다.** 광고주가 입력한 값은 이 도구가 직접 읽으므로 옮겨 적을 필요가
         없습니다. 호출만 하면 됩니다.
@@ -116,12 +115,17 @@ def create_parse_ad_request_tool(llm: Any):
             ad_item=campaign.ad_item,
             advertiser=campaign.advertiser,
             categories=", ".join(VALID_CATEGORIES),
-            platforms=", ".join(VALID_PLATFORMS),
         )
         result: ParsedAdFields = structured_llm.invoke(prompt)
 
         categories = [c for c in result.target_categories if c in VALID_CATEGORIES]
-        platforms = [p for p in result.preferred_platforms if p in VALID_PLATFORMS]
+        if not categories:
+            categories = _fallback_categories(
+                ad_item=campaign.ad_item,
+                advertiser=campaign.advertiser,
+                target_audience=result.target_audience,
+                content_tone=result.content_tone,
+            )
 
         # 반환에는 성격이 다른 두 종류가 섞인다(아래 ①②). 섞어 두는 이유는 ②가 LLM의
         # **판단 재료**라서다 — 예를 들어 hard_excluded가 많을 때 exclude_types에서 뭘 뺄지
@@ -130,9 +134,7 @@ def create_parse_ad_request_tool(llm: Any):
             {
                 # ① LLM이 방금 만들어낸 값 — 여기 말고는 없으므로 다음 도구에 **넘겨야** 한다
                 "target_categories": categories,
-                "preferred_platforms": platforms,
                 "target_audience": result.target_audience,
-                "ad_themes": result.ad_themes,
                 "content_tone": result.content_tone,
                 # ② 광고주가 폼에 넣은 값 — **보라고 주는 것이지 옮겨 적으라고 주는 게 아니다.**
                 # call_recommendation_agent가 같은 context를 직접 읽으므로 인자로 넘길 이유가
